@@ -62,6 +62,22 @@ example component image.
 development-only tag with it, never an existing release identity or `latest`:
 release identities remain reserved for `release.yaml`.
 
+## Release images come from the `main` channel
+
+A release does not rebuild what `main` already built. `release.yaml` looks up the
+`:main` image for the tag's commit, proves from its labels that it was built from
+that same commit and release identity
+(`org.opencontainers.image.revision` and `org.opencontainers.image.version`), and
+then re-tags that manifest list as the identity and `latest`. Because the list is
+copied as-is, the release publishes the very SBOM and provenance attestations the
+channel build produced, and the release digest equals the `:main` digest for that
+commit instead of a second image that merely claims the same revision.
+
+Everything else falls back to a full multi-arch build, so the shortcut can never
+block a release: no channel run for the commit, a failed or cancelled run, a
+mismatched label, or a promotion that does not resolve on both platforms. An
+identity that already exists is never moved — re-running the workflow is a no-op.
+
 ## Compatibility matrix
 
 Values from [versions.env](../versions.env) at the current identity:
@@ -131,12 +147,15 @@ workflows with a literal version.
    `release.yaml` with an existing tag). The workflow validates that the tag
    matches [versions.env](../versions.env) and that the upstream ref still
    resolves to `DSH_COMMIT` before building anything.
-6. The workflow builds and pushes multi-arch images for the main image and the
-   example components (the identity tag plus `latest`), creates the GitHub
-   Release from the git-cliff notes, and opens a `chore(changelog)` PR that
-   refreshes `CHANGELOG.md` on `main`. The publish log shows each image manifest
-   and digest.
-7. Merge the changelog PR. Verify:
+6. The workflow publishes multi-arch images for the main image and the example
+   components (the identity tag plus `latest`), creates the GitHub Release from
+   the git-cliff notes, and pushes a `chore/changelog-<identity>` branch that
+   refreshes `CHANGELOG.md`. Publishing reuses the `main` channel's image for
+   that commit ([above](#release-images-come-from-the-main-channel)) and only
+   builds when that proof fails. The publish log shows each manifest and digest.
+7. Merge the changelog PR — the workflow opens it only when the repository
+   allows GitHub Actions to create pull requests; otherwise the run carries a
+   warning annotation naming the pushed branch, so open the PR by hand. Verify:
    `docker buildx imagetools inspect <image>:<identity>` shows both platforms;
    the GitHub Release references the tag, and the workflow log shows the digest.
 8. Announce the identity and the digest; deployments pin the digest.
