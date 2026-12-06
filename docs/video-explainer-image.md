@@ -17,8 +17,9 @@ source needs its own browser and toolchain pins. The build fails closed for any
 other architecture rather than publishing an image whose first render cannot
 work.
 
-**Size:** expect roughly 3 GB uncompressed, against well under 1 GB for the
-standard image (headless Chrome and the two speech models dominate).
+**Size:** about 1.7 GB as published (CI reports the exact figure for every
+build), well under 1 GB for the standard image. Headless Chrome and the two
+speech models dominate.
 
 ## Published tags
 
