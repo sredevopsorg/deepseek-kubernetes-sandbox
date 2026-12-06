@@ -110,14 +110,8 @@ jobs:
               "versions.env pins DSH_COMMIT=$DSH_COMMIT" >&2
             exit 1
           fi
+          ./scripts/read-versions.sh --github-output >> "$GITHUB_OUTPUT"
           {
-            echo "identity=$identity"
-            echo "dsh_version=$DSH_VERSION"
-            echo "dsh_commit=$DSH_COMMIT"
-            echo "pnpm_version=$PNPM_VERSION"
-            echo "release_revision=$RELEASE_REVISION"
-            echo "ghcr_image=$GHCR_IMAGE"
-            echo "gateway_image=$GATEWAY_IMAGE"
             echo "tag=$tag"
             echo "run_tests=$run_tests"
           } >> "$GITHUB_OUTPUT"
