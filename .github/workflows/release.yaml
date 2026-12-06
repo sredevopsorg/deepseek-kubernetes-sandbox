@@ -1,6 +1,8 @@
 # Release pipeline. Pushing a tag that matches the identity in versions.env
-# publishes both images (version + latest), creates the GitHub Release from
-# git-cliff, and opens a PR that refreshes CHANGELOG.md on main.
+# publishes the main image (version + latest), the example gateway image, and
+# the video-explainer variant (version + latest suffixed tags, linux/amd64),
+# creates the GitHub Release from git-cliff, and opens a PR that refreshes
+# CHANGELOG.md on main.
 #
 # The tag must be dsh-vX.Y.Z or dsh-vX.Y.Z-rN and must match versions.env;
 # tags are immutable, so a broken release is fixed with a new -rN revision.
@@ -39,6 +41,8 @@ jobs:
       release_revision: ${{ steps.meta.outputs.release_revision }}
       ghcr_image: ${{ steps.meta.outputs.ghcr_image }}
       gateway_image: ${{ steps.meta.outputs.gateway_image }}
+      video_explainer_tag_suffix: ${{ steps.meta.outputs.video_explainer_tag_suffix }}
+      video_explainer_build_args: ${{ steps.meta.outputs.video_explainer_build_args }}
       tag: ${{ steps.meta.outputs.tag }}
       run_tests: ${{ steps.meta.outputs.run_tests }}
     steps:
@@ -118,6 +122,28 @@ jobs:
             echo "release_revision=$RELEASE_REVISION"
             echo "ghcr_image=$GHCR_IMAGE"
             echo "gateway_image=$GATEWAY_IMAGE"
+            echo "video_explainer_tag_suffix=$VIDEO_EXPLAINER_TAG_SUFFIX"
+            # The variant's build-args as one multi-line output so every
+            # workflow passes the same pins without duplicating them.
+            echo "video_explainer_build_args<<EOF"
+            echo "DSH_VERSION=$DSH_VERSION"
+            echo "DSH_COMMIT=$DSH_COMMIT"
+            echo "RELEASE_REVISION=$RELEASE_REVISION"
+            echo "PNPM_VERSION=$PNPM_VERSION"
+            echo "HYPERFRAMES_VERSION=$HYPERFRAMES_VERSION"
+            echo "UV_VERSION=$UV_VERSION"
+            echo "UV_SHA256_AMD64=$UV_SHA256_AMD64"
+            echo "NUMPY_VERSION=$NUMPY_VERSION"
+            echo "KOKORO_ONNX_VERSION=$KOKORO_ONNX_VERSION"
+            echo "SOUNDFILE_VERSION=$SOUNDFILE_VERSION"
+            echo "KOKORO_MODEL_URL=$KOKORO_MODEL_URL"
+            echo "KOKORO_MODEL_SHA256=$KOKORO_MODEL_SHA256"
+            echo "KOKORO_VOICES_URL=$KOKORO_VOICES_URL"
+            echo "KOKORO_VOICES_SHA256=$KOKORO_VOICES_SHA256"
+            echo "THREE_JS_VERSION=$THREE_JS_VERSION"
+            echo "THREE_JS_SHA256=$THREE_JS_SHA256"
+            echo "VIDEO_EXPLAINER_PLUGIN_COMMIT=$VIDEO_EXPLAINER_PLUGIN_COMMIT"
+            echo "EOF"
             echo "tag=$tag"
             echo "run_tests=$run_tests"
           } >> "$GITHUB_OUTPUT"
@@ -208,9 +234,36 @@ jobs:
         ${{ needs.meta.outputs.gateway_image }}:${{ needs.meta.outputs.identity }}
         ${{ needs.meta.outputs.gateway_image }}:latest
 
+  build-video-explainer:
+    name: Publish video-explainer variant
+    needs: [meta, tests]
+    uses: ./.github/workflows/_build-image.yaml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      image: ${{ needs.meta.outputs.ghcr_image }}
+      version: ${{ needs.meta.outputs.identity }}
+      context: .
+      dockerfile: Dockerfile
+      target: video-explainer
+      # Same package as the main image: keep this build's cache scope and digest
+      # artifacts distinct from the standard manifest list published alongside.
+      key: ${{ needs.meta.outputs.video_explainer_tag_suffix }}
+      # The variant bakes an amd64 headless Chrome; arm64 is a future change.
+      platforms: '["linux/amd64"]'
+      build-args: |
+        ${{ needs.meta.outputs.video_explainer_build_args }}
+        VCS_REF=${{ github.sha }}
+      tags: |
+        ${{ needs.meta.outputs.ghcr_image }}:${{ needs.meta.outputs.identity }}-${{ needs.meta.outputs.video_explainer_tag_suffix }}
+        ${{ needs.meta.outputs.ghcr_image }}:latest-${{ needs.meta.outputs.video_explainer_tag_suffix }}
+
   publish-release:
     name: Changelog and GitHub Release
-    needs: [meta, build-main, build-gateway]
+    needs: [meta, build-main, build-gateway, build-video-explainer]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

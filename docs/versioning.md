@@ -57,6 +57,13 @@ workflow.
 The same channels exist for every published package, including the nested
 example component image.
 
+The image's second build target, [`video-explainer`](video-explainer-image.md),
+is not a separate package: it is published as suffixed tags on the main package
+(`<identity>-video-explainer`, `latest-video-explainer`,
+`main-video-explainer`). It shares the identity above but has its own digest,
+its own immutable version tag, and its own cache scope in the build workflow;
+`release.yaml` publishes it alongside the main and gateway images.
+
 `build-main.yaml` and `build-gateway.yaml` also accept an optional
 `workflow_dispatch` `version` input used only as an additional image tag. Use a
 development-only tag with it, never an existing release identity or `latest`:
@@ -81,6 +88,12 @@ Values from [versions.env](../versions.env) at the current identity:
 | oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916` | `OAUTH2_PROXY_IMAGE`, digest-pinned and used by the SSO exposure variant |
 | Main image | `ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox` | `GHCR_IMAGE` |
 | Gateway image | `ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway` | `GATEWAY_IMAGE`, nested below `GHCR_IMAGE` |
+| Video-explainer variant | `:...-video-explainer` tags on the main image | `VIDEO_EXPLAINER_TAG_SUFFIX`; amd64 only |
+| HyperFrames (variant) | `0.9.79` | `HYPERFRAMES_VERSION`; must match the plugin's `common.py` pin |
+| Video-explainer plugin | `7319349195be7ad4cc19fb5fcf7e989ed88273cb` | `VIDEO_EXPLAINER_PLUGIN_COMMIT`; the plugin revision the variant's prerequisites were derived from |
+| uv / numpy / kokoro-onnx / soundfile (variant) | `0.13.13` / `2.3.4` / `0.4.9` / `0.13.1` | `UV_VERSION`, `NUMPY_VERSION`, `KOKORO_ONNX_VERSION`, `SOUNDFILE_VERSION` |
+| Kokoro model + voices (variant) | SHA-256 pinned | `KOKORO_MODEL_*`, `KOKORO_VOICES_*` |
+| three.js (variant) | `0.149.0` | `THREE_JS_VERSION`, `THREE_JS_SHA256` |
 
 Every container base image is referenced as `name:tag@sha256:<index digest>`, not
 by tag alone: `check-versions.sh` rejects a pin without a digest, so a re-pushed
@@ -123,7 +136,8 @@ workflows with a literal version.
 ## Release checklist
 
 1. `main` is green and `make check`, `make test`, `make lint` pass locally.
-2. `make image` and `make gateway` build; smoke-test the images.
+2. `make image`, `make image-video-explainer` and `make gateway` build;
+   smoke-test the images (the variant's CI job does this offline).
 3. Bump the pins with `make set-version` (commit that change through a PR).
 4. `make release-dry-run` — verifies the identity, prints the image names, checks
    the tag does not already exist, and previews the generated notes.

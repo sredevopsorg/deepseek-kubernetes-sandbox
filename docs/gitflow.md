@@ -49,9 +49,9 @@ branch; the PR is squash-merged, so individual branch commits are never part of
 | `Analyze (python)`, `Analyze (actions)` | `codeql.yml` | yes (both jobs) | CodeQL static analysis for Python and GitHub Actions. |
 | `dependency-review` | `ci.yaml` | yes | Dependency changes introduced by the PR (job `dependency-review`; runs on pull requests only). |
 
-`python`, `manifests` and `build-amd64` use native `on.pull_request.paths`
-filtering, so PRs that do not touch the gateway, the manifests or the image
-definition skip them. The gateway image is built and published by
+`python`, `manifests`, `build-amd64` and `build-video-explainer-amd64` use native
+`on.pull_request.paths` filtering, so PRs that do not touch the gateway, the
+manifests or the image definition skip them. The gateway image is built and published by
 `build-gateway.yaml` on merge; `/healthz` is covered by the gateway unit tests and
 the Dockerfile is linted by `lint` (hadolint).
 
@@ -60,8 +60,12 @@ the Dockerfile is linted by `lint` (hadolint).
 with the pins from `versions.env` — no registry login, no push — and smoke-tests
 the result (`--version`, non-root UID, `HOME` and `DSH_HOME` under
 `/home/node/.dsh`, the `bubblewrap` runner, the version label, and
-`/favicon.svg` served from a running container). The published multi-arch build
-still happens only in
+`/favicon.svg` served from a running container). The same workflow's
+`build-video-explainer-amd64` job builds the
+[video-explainer target](video-explainer-image.md) and proves its baked
+toolchain works with `--network none` (FFmpeg encode, Chrome launch, venv
+imports, baked models and the plugin's HyperFrames fast path). The published
+multi-arch build still happens only in
 `build-main.yaml` on merge.
 
 Because a skipped path-filtered check is not a passing check, require only the
@@ -126,7 +130,8 @@ Configure these on the repository before relying on the workflow:
 
 - [ ] **Branches → main**: require a pull request; require the always-on checks
       `lint`, `pr-title`, both CodeQL `Analyze` jobs and `dependency-review`
-      (`python`, `manifests` and `build-amd64` are path-filtered and must not be
+      (`python`, `manifests`, `build-amd64` and `build-video-explainer-amd64`
+      are path-filtered and must not be
       required); require branches to be up to date; require conversation
       resolution; restrict direct pushes; allow only squash merges and enable
       "Automatically delete head branches".

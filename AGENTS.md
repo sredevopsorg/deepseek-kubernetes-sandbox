@@ -8,6 +8,10 @@ before changing anything; it encodes the conventions the CI enforces.
 - **The root is the primary artifact.** The Dockerfile packages DeepSeek
   Harness Web (dsh web) as a slim, non-root, multi-arch image. Everything else
   exists to support it or to demonstrate an implementation on top of it.
+- **One Dockerfile, two targets.** `standard` is the default image described
+  above; `video-explainer` is an optional, larger variant with the offline
+  toolchain the video-explainer DSH plugin needs. It shares the build/base
+  stages and is published as suffixed tags on the main package.
 - **The image declares one volume.** `DSH_HOME=/home/node/.dsh` holds DSH
   state at the root and the agent workspace in `workspace/`; `HOME` and
   `WORKDIR` are `/home/node/.dsh/workspace`. Docs, manifests and tests must use
@@ -24,8 +28,10 @@ before changing anything; it encodes the conventions the CI enforces.
 
 ## Golden rules
 
-1. Keep the Dockerfile working for both linux/amd64 and linux/arm64; it must
-   stay the first-class artifact.
+1. Keep the Dockerfile's `standard` target working for both linux/amd64 and
+   linux/arm64; it must stay the first-class artifact. The `video-explainer`
+   target is linux/amd64 only and fails closed on other architectures until it
+   grows an arm64 browser and toolchain pin set.
 2. Never hard-code a version, image tag or registry path. Edit versions.env and
    run make set-version when bumping.
 3. Never commit a real secret or usable credential. Secret-shaped YAML lives in
@@ -46,17 +52,17 @@ before changing anything; it encodes the conventions the CI enforces.
 
 | Path | What lives there |
 | --- | --- |
-| Dockerfile | Main DSH Web image (build + runtime stages, entrypoint) |
+| Dockerfile | Main DSH Web image: `build` + `base` stages shared by the `standard` (default) and `video-explainer` targets, entrypoint, variant caches |
 | versions.env | Every pinned version and image name |
 | Makefile | Canonical local entrypoint |
 | build.sh | Deprecated shim that forwards to make |
-| docs/ | main-image.md, examples.md, gitflow.md, versioning.md, workflow-security.md (index: README.md) |
+| docs/ | main-image.md, video-explainer-image.md, examples.md, gitflow.md, versioning.md, workflow-security.md (index: README.md) |
 | examples/ | One implementation per directory (contract in docs/examples.md) |
 | examples/dsh-agents-as-a-service/ | The multi-tenant platform example (manifests, gateway, docs, scripts) |
 | examples/minimal-single-tenant/ | The just-one-DSH-Web quickstart |
-| scripts/ | check-versions.sh, check-examples.sh, check-manifests.py, set-version.sh |
+| scripts/ | check-versions.sh, check-examples.sh, check-manifests.py, set-version.sh, dsh-variant-prepare.sh (links the variant's baked caches into $HOME) |
 | .dsh/skills/ | Project-local DSH skills (auto-discovered); dsh-agent-sandbox-platform covers platform operation, MCP limits and extension recipes |
-| .github/workflows/ | ci.yaml (lint, dependency-review), ci-python.yaml, ci-manifests.yaml, ci-image.yaml (amd64 build + smoke test on Dockerfile/versions.env changes), reusable _build-image.yaml, build-*, release.yaml, e2e-kind.yaml, pr-title.yaml, codeql.yml |
+| .github/workflows/ | ci.yaml (lint, dependency-review), ci-python.yaml, ci-manifests.yaml, ci-image.yaml (amd64 builds + smoke tests, including an offline video-explainer check, on Dockerfile/versions.env changes), reusable _build-image.yaml (target/platform/key inputs), build-*, release.yaml, e2e-kind.yaml, pr-title.yaml, codeql.yml |
 
 ## Commands
 
@@ -64,6 +70,7 @@ before changing anything; it encodes the conventions the CI enforces.
     make test         # gateway unit tests (pytest)
     make lint         # ruff + shellcheck (+ yamllint/actionlint when installed)
     make image        # build the main DSH Web image (slow: clones and builds DSH)
+    make image-video-explainer  # build the video-explainer variant (amd64, bakes Chrome + models)
     make gateway      # build the example gateway image (fast)
     make e2e          # full kind walkthrough; needs a cluster with agent-sandbox
     make changelog    # regenerate CHANGELOG.md with git-cliff (release only)
@@ -81,7 +88,7 @@ needs kind plus the agent-sandbox CRDs (see the example README).
 | Example manifest | make check; kubectl apply --dry-run=server in CI; `kubectl kustomize <root>` for a Kustomize tree |
 | Optional hardening (gVisor, nodeSelector, NetworkPolicy, provider keys, failed-Pod recovery) | make check; server dry-run in CI; manual verification on a capable cluster |
 | Gateway code | make test; make lint; add or update tests |
-| Dockerfile / versions.env | make check; the CI `build-amd64` job (`ci-image.yaml`) builds and smoke-tests the image on the PR; run `make image` locally only when you need the image |
+| Dockerfile / versions.env | make check; the CI `build-amd64` and `build-video-explainer-amd64` jobs (`ci-image.yaml`) build and smoke-test both targets on the PR; run `make image` / `make image-video-explainer` locally only when you need the image |
 | Workflow | actionlint in CI; keep actions SHA-pinned; no hard-coded versions |
 | New example | make check; all files described in docs/examples.md |
 | Project skill (.dsh/skills/) | make check; validate frontmatter; keep SKILL.md under ~8 KB; shellcheck skill scripts; load it with the skill tool |
@@ -93,7 +100,9 @@ needs kind plus the agent-sandbox CRDs (see the example README).
   no repository revision (the first release at that ref). A repository-only
   change at the same ref publishes a new -rN.
 - Channels: release tags are immutable; latest follows the newest release;
-  main is the development channel for both image packages.
+  main is the development channel for both image packages. The video-explainer
+  variant adds `<identity>-video-explainer`, `latest-video-explainer` and
+  `main-video-explainer` tags on the main package (amd64 only).
 - A broken release is fixed by publishing -r(N+1), never by re-tagging.
 - The full procedure, compatibility table and rollback rules are in
   docs/versioning.md.
@@ -172,6 +181,7 @@ needs kind plus the agent-sandbox CRDs (see the example README).
 ## Where to look first
 
 - [docs/main-image.md](docs/main-image.md) - container contract and tags
+- [docs/video-explainer-image.md](docs/video-explainer-image.md) - the video-explainer variant: baked toolchain, cache layout, resources
 - [docs/examples.md](docs/examples.md) - example authoring rules
 - [docs/gitflow.md](docs/gitflow.md) - branches, PRs, required checks
 - [docs/versioning.md](docs/versioning.md) - versioning, changelog, releases

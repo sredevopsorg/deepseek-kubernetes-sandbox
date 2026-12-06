@@ -1,6 +1,8 @@
-# The main image build clones DeepSeek Harness from git and copies nothing
-# from this repository, so the build context is intentionally reduced to the
-# Dockerfile alone. This keeps builds fast and prevents the rest of the repo
-# (examples, docs, git history) from being sent to the builder.
+# The main image build clones DeepSeek Harness from git and copies almost
+# nothing from this repository, so the build context is intentionally reduced to
+# the Dockerfile plus the one helper script the video-explainer target installs.
+# This keeps builds fast and prevents the rest of the repo (examples, docs, git
+# history) from being sent to the builder.
 *
 !Dockerfile
+!scripts/dsh-variant-prepare.sh

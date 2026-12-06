@@ -1,5 +1,6 @@
 # Development channel for the main DSH Web image: every merge to main that
-# touches the image definition publishes ghcr.io/<owner>/<repo>:main.
+# touches the image definition publishes ghcr.io/<owner>/<repo>:main, plus the
+# video-explainer variant as :main-<VIDEO_EXPLAINER_TAG_SUFFIX> (linux/amd64).
 # Releases are published by release.yaml with immutable version tags.
 #
 # The optional workflow_dispatch input `version` is used only as an additional
@@ -43,6 +44,8 @@ jobs:
       release_revision: ${{ steps.meta.outputs.release_revision }}
       ghcr_image: ${{ steps.meta.outputs.ghcr_image }}
       gateway_image: ${{ steps.meta.outputs.gateway_image }}
+      video_explainer_tag_suffix: ${{ steps.meta.outputs.video_explainer_tag_suffix }}
+      video_explainer_build_args: ${{ steps.meta.outputs.video_explainer_build_args }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +71,28 @@ jobs:
             echo "release_revision=$RELEASE_REVISION"
             echo "ghcr_image=$GHCR_IMAGE"
             echo "gateway_image=$GATEWAY_IMAGE"
+            echo "video_explainer_tag_suffix=$VIDEO_EXPLAINER_TAG_SUFFIX"
+            # The variant's build-args as one multi-line output so every
+            # workflow passes the same pins without duplicating them.
+            echo "video_explainer_build_args<<EOF"
+            echo "DSH_VERSION=$DSH_VERSION"
+            echo "DSH_COMMIT=$DSH_COMMIT"
+            echo "RELEASE_REVISION=$RELEASE_REVISION"
+            echo "PNPM_VERSION=$PNPM_VERSION"
+            echo "HYPERFRAMES_VERSION=$HYPERFRAMES_VERSION"
+            echo "UV_VERSION=$UV_VERSION"
+            echo "UV_SHA256_AMD64=$UV_SHA256_AMD64"
+            echo "NUMPY_VERSION=$NUMPY_VERSION"
+            echo "KOKORO_ONNX_VERSION=$KOKORO_ONNX_VERSION"
+            echo "SOUNDFILE_VERSION=$SOUNDFILE_VERSION"
+            echo "KOKORO_MODEL_URL=$KOKORO_MODEL_URL"
+            echo "KOKORO_MODEL_SHA256=$KOKORO_MODEL_SHA256"
+            echo "KOKORO_VOICES_URL=$KOKORO_VOICES_URL"
+            echo "KOKORO_VOICES_SHA256=$KOKORO_VOICES_SHA256"
+            echo "THREE_JS_VERSION=$THREE_JS_VERSION"
+            echo "THREE_JS_SHA256=$THREE_JS_SHA256"
+            echo "VIDEO_EXPLAINER_PLUGIN_COMMIT=$VIDEO_EXPLAINER_PLUGIN_COMMIT"
+            echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -93,3 +118,30 @@ jobs:
       tags: |
         ${{ needs.meta.outputs.ghcr_image }}:main
         ${{ github.event_name == 'workflow_dispatch' && format('{0}:{1}', needs.meta.outputs.ghcr_image, inputs.version) || '' }}
+
+  build-video-explainer:
+    name: Build and push video-explainer variant
+    needs: meta
+    uses: ./.github/workflows/_build-image.yaml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      image: ${{ needs.meta.outputs.ghcr_image }}
+      version: ${{ needs.meta.outputs.identity }}
+      context: .
+      dockerfile: Dockerfile
+      target: video-explainer
+      # Same package as the main image, so keep its cache scope and digest
+      # artifacts distinct from the standard build in the same run.
+      key: ${{ needs.meta.outputs.video_explainer_tag_suffix }}
+      # The variant bakes an amd64 headless Chrome; arm64 is a future change.
+      platforms: '["linux/amd64"]'
+      build-args: |
+        ${{ needs.meta.outputs.video_explainer_build_args }}
+        VCS_REF=${{ github.sha }}
+      tags: |
+        ${{ needs.meta.outputs.ghcr_image }}:main-${{ needs.meta.outputs.video_explainer_tag_suffix }}
+        ${{ github.event_name == 'workflow_dispatch' && format('{0}:{1}-{2}', needs.meta.outputs.ghcr_image, inputs.version, needs.meta.outputs.video_explainer_tag_suffix) || '' }}

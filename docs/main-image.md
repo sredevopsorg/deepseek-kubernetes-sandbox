@@ -11,25 +11,41 @@ The image is image-first: it is the product, and the examples under
 
 ## What the build does
 
-The Dockerfile is a two-stage build. Both stages use the `node` images pinned by
-digest in [versions.env](../versions.env): a mutable tag alone is not trusted, and
-`./scripts/check-versions.sh` rejects an image reference without a `@sha256:` digest.
+One Dockerfile builds two targets: `standard` (the default, described here) and
+[`video-explainer`](video-explainer-image.md) (the same image plus the offline
+toolchain the video-explainer DSH plugin needs, linux/amd64 only). The stages
+are `build` → `base` → `video-explainer-tools` → `video-explainer` →
+`standard`; `standard` is last so a targetless `docker build .` still produces
+it, and `video-explainer-tools` keeps the toolchain independent of the DSH
+compile. All stages use the `node` images
+pinned by digest in [versions.env](../versions.env): a mutable tag alone is not
+trusted, and `./scripts/check-versions.sh` rejects an image reference without a
+`@sha256:` digest.
 
 1. **Build stage** (`NODE_BUILD_IMAGE`) clones DSH at the pinned git ref, verifies
    that the clone's `HEAD` is exactly `DSH_COMMIT` (the build fails otherwise, so a
    moved upstream tag cannot silently change what the image packages), installs
    dependencies with pnpm, runs the production build, packages the `@deepseek-ai/dsh`
    CLI with `pnpm pack`, and installs its production dependencies with npm.
-2. **Runtime stage** (`NODE_RUNTIME_IMAGE`) copies `/opt/dsh` to `/app`, adds the
+   The pnpm store and npm cache are BuildKit cache mounts, so they speed up
+   rebuilds without being shipped in the image.
+2. **Base runtime stage** (`NODE_RUNTIME_IMAGE`) adds the
    CLI tools DSH agents commonly use (`git`, `ripgrep`, `jq`, `yq`, `curl`, `wget`,
    `gh`, `tini`) plus `python3`/`python3-pip`/`python3-venv`, installs
-   `bubblewrap` as DSH's preferred command-sandbox runner, and starts `dsh web`
-   through a small entrypoint.
+   `bubblewrap` as DSH's preferred command-sandbox runner, and installs the
+   `dsh web` entrypoint.
+3. **`video-explainer-tools`** adds FFmpeg, the Python venv, HyperFrames with its
+   pinned headless Chrome, the Kokoro/Parakeet models and fonts under
+   `/opt/video-explainer`; see [the variant docs](video-explainer-image.md).
+4. **`video-explainer`** and **`standard`** each copy the packaged CLI to
+   `/app` on top of their stage; `standard` is the default image. Both copy the
+   same `/app` layer, so two targets from one commit share it.
 
 ## Build it
 
 ```bash
-make image          # canonical: builds the DSH Web image, no push
+make image                  # canonical: builds the standard DSH Web image, no push
+make image-video-explainer  # builds the variant (linux/amd64, bakes Chrome + models)
 ```
 
 The Makefile targets use Docker when `docker info` succeeds, and fall back to
@@ -37,8 +53,9 @@ Podman when Docker is unavailable or unresponsive and `podman info` succeeds.
 Select an engine explicitly with `make image CONTAINER_ENGINE=podman`. `make image`
 reads [versions.env](../versions.env) and passes the pins as build args.
 Pull requests that touch `Dockerfile`, `.dockerignore` or `versions.env` get the
-same build for `linux/amd64` from the [`ci-image.yaml`](../.github/workflows/ci-image.yaml)
-workflow — no registry login, no push — followed by a container smoke test.
+same builds for `linux/amd64` from the [`ci-image.yaml`](../.github/workflows/ci-image.yaml)
+workflow — no registry login, no push — followed by container smoke tests (the
+variant runs them with `--network none`).
 To reproduce the equivalent by hand:
 
 ```bash
@@ -248,6 +265,10 @@ GitHub Container Registry:
 | `dsh-v0.2.2-rc.5` | Current release identity. **Immutable**: once published it never moves. |
 | `latest` | Most recent release; points at the same digest as the current identity. |
 | `main` | Development channel rebuilt when image-definition files change on `main`; not a release, not for production. |
+
+The [video-explainer variant](video-explainer-image.md) is published as tags on
+the same package with a suffix (`dsh-v0.2.2-rc.5-video-explainer`,
+`latest-video-explainer`, `main-video-explainer`) and is `linux/amd64` only.
 
 Release identities, channels and rollback rules are defined in
 [versioning](versioning.md). Tags are immutable, so production deployments should

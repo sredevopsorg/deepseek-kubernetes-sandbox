@@ -30,6 +30,61 @@ expect Dockerfile "ARG NODE_RUNTIME_IMAGE=$NODE_RUNTIME_IMAGE"
 # The build stage must fail closed when the tag no longer resolves to DSH_COMMIT.
 expect Dockerfile "git -C /src rev-parse HEAD"
 
+# video-explainer variant pins (all in versions.env, never inline in the Dockerfile).
+expect Dockerfile "ARG VIDEO_EXPLAINER_PLUGIN_COMMIT=$VIDEO_EXPLAINER_PLUGIN_COMMIT"
+expect Dockerfile "ARG HYPERFRAMES_VERSION=$HYPERFRAMES_VERSION"
+expect Dockerfile "ARG NUMPY_VERSION=$NUMPY_VERSION"
+expect Dockerfile "ARG KOKORO_ONNX_VERSION=$KOKORO_ONNX_VERSION"
+expect Dockerfile "ARG SOUNDFILE_VERSION=$SOUNDFILE_VERSION"
+expect Dockerfile "ARG UV_VERSION=$UV_VERSION"
+expect Dockerfile "ARG UV_SHA256_AMD64=$UV_SHA256_AMD64"
+expect Dockerfile "ARG KOKORO_MODEL_URL=$KOKORO_MODEL_URL"
+expect Dockerfile "ARG KOKORO_MODEL_SHA256=$KOKORO_MODEL_SHA256"
+expect Dockerfile "ARG KOKORO_VOICES_URL=$KOKORO_VOICES_URL"
+expect Dockerfile "ARG KOKORO_VOICES_SHA256=$KOKORO_VOICES_SHA256"
+expect Dockerfile "ARG THREE_JS_VERSION=$THREE_JS_VERSION"
+expect Dockerfile "ARG THREE_JS_SHA256=$THREE_JS_SHA256"
+
+# A targetless `docker build .` must keep producing the standard image: the
+# standard stage has to be the last FROM in the file.
+last_stage="$(grep -E '^FROM ' Dockerfile | tail -n 1)"
+case "$last_stage" in
+  *" AS standard") ;;
+  *) err "Dockerfile: the last stage must be 'standard', found: $last_stage" ;;
+esac
+expect Dockerfile "FROM base AS video-explainer"
+
+# The Makefile builds each target explicitly and passes every variant pin.
+expect Makefile "--target \$(IMAGE_TARGET)"
+expect Makefile "--target video-explainer"
+expect Makefile "--build-arg HYPERFRAMES_VERSION=\$(HYPERFRAMES_VERSION)"
+expect Makefile "--build-arg VIDEO_EXPLAINER_PLUGIN_COMMIT=\$(VIDEO_EXPLAINER_PLUGIN_COMMIT)"
+
+# The variant is published as tags on GHCR_IMAGE; every workflow that builds it
+# must read the suffix from versions.env instead of hard-coding "video-explainer".
+for wf in build-main.yaml release.yaml; do
+  expect ".github/workflows/$wf" "VIDEO_EXPLAINER_TAG_SUFFIX"
+done
+
+case "$VIDEO_EXPLAINER_TAG_SUFFIX" in
+  ''|*/*|*:*|*' '*) err "versions.env: VIDEO_EXPLAINER_TAG_SUFFIX must be a non-empty tag suffix, got: ${VIDEO_EXPLAINER_TAG_SUFFIX:-<unset>}" ;;
+esac
+
+if ! printf '%s' "${VIDEO_EXPLAINER_PLUGIN_COMMIT:-}" | grep -qE '^[0-9a-f]{40}$'; then
+  err "versions.env: VIDEO_EXPLAINER_PLUGIN_COMMIT must be a full 40-character commit SHA, got: ${VIDEO_EXPLAINER_PLUGIN_COMMIT:-<unset>}"
+fi
+
+# The baked model and toolchain assets are pinned by content hash, not by URL.
+for sha_var in UV_SHA256_AMD64 KOKORO_MODEL_SHA256 KOKORO_VOICES_SHA256 THREE_JS_SHA256; do
+  sha_value="${!sha_var:-}"
+  if ! printf '%s' "$sha_value" | grep -qE '^[0-9a-f]{64}$'; then
+    err "versions.env: $sha_var must be a 64-character SHA-256, got: ${sha_value:-<unset>}"
+  fi
+done
+
+# The variant documentation quotes the published tags.
+expect docs/video-explainer-image.md "$IDENTITY-$VIDEO_EXPLAINER_TAG_SUFFIX"
+
 # Example gateway build base image
 expect examples/dsh-agents-as-a-service/gateway/Dockerfile \
   "ARG GATEWAY_PYTHON_IMAGE=$GATEWAY_PYTHON_IMAGE"
@@ -95,11 +150,12 @@ while IFS= read -r hit; do
   err "hard-coded version outside versions.env: $hit"
 done < <(grep -rnE 'dsh-v[0-9]' .github/workflows Makefile 2>/dev/null || true)
 
-# Prose may mention versions, but only the current identity or its base tag.
+# Prose may mention versions, but only the current identity, its base tag or the
+# video-explainer variant's suffixed identity tag.
 while IFS= read -r token; do
   [ -n "$token" ] || continue
   case "$token" in
-    "$IDENTITY"|"$DSH_VERSION") ;;
+    "$IDENTITY"|"$DSH_VERSION"|"$IDENTITY-$VIDEO_EXPLAINER_TAG_SUFFIX") ;;
     *) err "stale version reference in docs: $token" ;;
   esac
 done < <(grep -rhoE 'dsh-v[0-9][A-Za-z0-9._-]*' \

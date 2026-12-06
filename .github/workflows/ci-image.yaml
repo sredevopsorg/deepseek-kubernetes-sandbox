@@ -1,7 +1,9 @@
 # Build-only check for the main DSH Web image: linux/amd64, no registry login,
 # no push. It proves the Dockerfile still builds from the pinned versions.env and
-# that the resulting image can actually run DSH Web. The published multi-arch
-# build stays in build-main.yaml (merge to main) and release.yaml (tags).
+# that the resulting image can actually run DSH Web. The same file also builds
+# the video-explainer target and proves its baked toolchain works with no
+# network. The published multi-arch build stays in build-main.yaml (merge to
+# main) and release.yaml (tags).
 #
 # Like ci-python.yaml and ci-manifests.yaml this is path-filtered, so it is an
 # on-demand check rather than a required status check.
@@ -126,3 +128,139 @@ jobs:
           # Pod logs can hold the DSH launch token: never dump them verbatim.
           docker logs dsh-ci 2>&1 | grep -v 'token=' | tail -50 || true
           exit 1
+
+  # The video-explainer target is the expensive, tool-heavy one and cannot be
+  # published for arm64 yet, so this job builds it for linux/amd64 only and
+  # proves the baked toolchain works with --network none: if a render still
+  # needed a download, this check fails.
+  build-video-explainer-amd64:
+    name: build-video-explainer-amd64
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read versions.env
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          # shellcheck disable=SC1091
+          source versions.env
+          set +a
+          # One multi-line build-args block, built from versions.env only.
+          {
+            echo "VARIANT_BUILD_ARGS<<EOF"
+            echo "DSH_VERSION=$DSH_VERSION"
+            echo "DSH_COMMIT=$DSH_COMMIT"
+            echo "RELEASE_REVISION=$RELEASE_REVISION"
+            echo "PNPM_VERSION=$PNPM_VERSION"
+            echo "HYPERFRAMES_VERSION=$HYPERFRAMES_VERSION"
+            echo "UV_VERSION=$UV_VERSION"
+            echo "UV_SHA256_AMD64=$UV_SHA256_AMD64"
+            echo "NUMPY_VERSION=$NUMPY_VERSION"
+            echo "KOKORO_ONNX_VERSION=$KOKORO_ONNX_VERSION"
+            echo "SOUNDFILE_VERSION=$SOUNDFILE_VERSION"
+            echo "KOKORO_MODEL_URL=$KOKORO_MODEL_URL"
+            echo "KOKORO_MODEL_SHA256=$KOKORO_MODEL_SHA256"
+            echo "KOKORO_VOICES_URL=$KOKORO_VOICES_URL"
+            echo "KOKORO_VOICES_SHA256=$KOKORO_VOICES_SHA256"
+            echo "THREE_JS_VERSION=$THREE_JS_VERSION"
+            echo "THREE_JS_SHA256=$THREE_JS_SHA256"
+            echo "VIDEO_EXPLAINER_PLUGIN_COMMIT=$VIDEO_EXPLAINER_PLUGIN_COMMIT"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build linux/amd64 video-explainer target (load locally, never push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: video-explainer
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: dsh-web-video-explainer:ci
+          build-args: |
+            ${{ env.VARIANT_BUILD_ARGS }}
+            VCS_REF=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=ci-image-video-explainer-linux-amd64
+            type=gha,scope=ci-image-linux-amd64
+          cache-to: type=gha,mode=max,scope=ci-image-video-explainer-linux-amd64
+
+      - name: Offline smoke test of the baked toolchain
+        run: |
+          set -euo pipefail
+          image=dsh-web-video-explainer:ci
+          label="$(docker inspect -f '{{ index .Config.Labels "io.sredevopsorg.image.variant" }}' "$image")"
+          [ "$label" = "video-explainer" ]
+          printf 'image size: %s bytes\n' "$(docker image inspect -f '{{.Size}}' "$image")"
+          cat > /tmp/smoke.sh <<'EOSH'
+          set -eu
+          # The entrypoint hook is what links the baked caches into $HOME.
+          /usr/local/bin/dsh-variant-prepare
+
+          ffmpeg -version >/dev/null
+          ffprobe -version >/dev/null
+          ffmpeg -v error -f lavfi -i testsrc=duration=1:size=64x64:rate=5 \
+            -pix_fmt yuv420p -y /tmp/encode.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/encode.mp4 \
+            | grep -q '^1'
+          echo "ffmpeg + ffprobe: ok"
+
+          uv --version
+          test "$VIDEO_EXPLAINER_VENV" = /opt/video-explainer/venv
+          "$VIDEO_EXPLAINER_VENV/bin/python" -c \
+            'import numpy, soundfile, kokoro_onnx; print("venv imports ok")'
+
+          # Chrome and the models are pinned to the baked cache path, which
+          # HyperFrames accepts because its ancestors are not group-writable.
+          test "$HYPERFRAMES_CACHE_DIR" = /opt/video-explainer/home/.cache/hyperframes
+          test -f "$HYPERFRAMES_CACHE_DIR/tts/models/kokoro-v1.0.onnx"
+          test -f "$HYPERFRAMES_CACHE_DIR/tts/voices/voices-v1.0.bin"
+          test -f "$HOME/.cache/video-explainer/vendor/three.min.js"
+          echo "baked assets: ok"
+
+          # The plugin's own fast path (common.py hf_cmd) globs this binary, so
+          # using it proves a render would not have to download HyperFrames.
+          hf="$(ls "$HOME"/.npm/_npx/*/node_modules/.bin/hyperframes | head -n 1)"
+          test -x "$hf"
+          "$hf" --version
+          chrome="$("$hf" browser path)"
+          case "$chrome" in
+            /opt/video-explainer/*) ;;
+            *) echo "Chrome resolved outside the baked cache: $chrome" >&2; exit 1 ;;
+          esac
+
+          # A real, self-contained render is the end-to-end proof: Chrome
+          # launches, the renderer runs, fonts resolve and FFmpeg encodes.
+          mkdir -p /tmp/composition
+          printf '%s' \
+            '<!doctype html><html lang="en"><head><meta charset="UTF-8" /><style>' \
+            'html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0b1020}' \
+            '#root{width:100%;height:100%;display:flex;align-items:center;justify-content:center}' \
+            '#title{color:#fff;font:600 96px sans-serif}</style></head><body>' \
+            '<div id="root" data-composition-id="smoke" data-duration="1" data-fps="30">' \
+            '<div id="title">smoke</div></div></body></html>' \
+            > /tmp/composition/index.html
+          "$hf" render /tmp/composition -o /tmp/smoke.mp4 --quality draft --quiet
+          ffprobe -v error -show_entries format=duration:stream=codec_name \
+            -of csv=p=0 /tmp/smoke.mp4 | grep -q '^h264'
+          echo "hyperframes render: ok"
+
+          # Gate only the checks required for a local render: optional tools
+          # (Docker, cloud voice) are expected to be absent here.
+          "$hf" doctor --json > /tmp/doctor.json || true
+          jq -e '[.checks[] | select(.name == "Chrome" or .name == "FFmpeg" or .name == "FFprobe") | .ok]
+                 | length == 3 and all' /tmp/doctor.json >/dev/null
+          echo "video-explainer variant: offline smoke test ok"
+          EOSH
+          # No network at all: every asset must come from the image.
+          docker run --rm -i --network none --entrypoint sh "$image" < /tmp/smoke.sh

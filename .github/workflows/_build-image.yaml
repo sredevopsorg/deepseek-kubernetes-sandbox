@@ -1,6 +1,12 @@
 # Reusable multi-arch image build: one workflow, called by build-main,
 # build-gateway and release. Builds natively per platform (no QEMU), pushes by
 # digest, then merges the manifest list with SBOM and provenance attestations.
+#
+# One Dockerfile can expose several targets (the main image's "standard" and
+# "video-explainer" stages). Callers select one with `target`, and pass a `key`
+# whenever two builds share the same `image` in one run: the key keeps their
+# digest artifacts and cache scopes distinct while still reading the shared
+# layers the primary build exported.
 name: Reusable multi-arch image build
 
 on:
@@ -22,6 +28,21 @@ on:
         description: Dockerfile path, relative to the context
         required: false
         default: Dockerfile
+        type: string
+      target:
+        description: Dockerfile target stage (empty uses the Dockerfile's default)
+        required: false
+        default: ""
+        type: string
+      platforms:
+        description: JSON array of platforms to build and merge
+        required: false
+        default: '["linux/amd64","linux/arm64"]'
+        type: string
+      key:
+        description: Short token separating this build's cache scope and digest artifacts from another build of the same image (empty for the primary build)
+        required: false
+        default: ""
         type: string
       build-args:
         description: Newline-separated build args
@@ -47,9 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform:
-          - linux/amd64
-          - linux/arm64
+        platform: ${{ fromJSON(inputs.platforms) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +78,7 @@ jobs:
       - name: Prepare environment
         env:
           IMAGE: ${{ inputs.image }}
+          KEY: ${{ inputs.key }}
         run: |
           set -euo pipefail
           pair=$(printf '%s' "${{ matrix.platform }}" | tr '/' '-')
@@ -66,13 +86,32 @@ jobs:
           # gateway in the same release run. Artifact names must include a
           # unique token for the image: the repository path is a prefix of the
           # gateway path, so a path-derived pattern would match both. Use a
-          # short hash of the full image name.
+          # short hash of the full image name, plus the caller's key when one
+          # image is built from several targets in the same run.
           image_hash=$(printf '%s' "$IMAGE" | sha256sum | cut -c1-12)
+          cache_scope=$(printf '%s' "$IMAGE" | tr '/' '-')
+          key_suffix=""
+          if [ -n "$KEY" ]; then
+            key_suffix="-$KEY"
+          fi
           {
             echo "PLATFORM_PAIR=$pair"
-            echo "CACHE_SCOPE=$(printf '%s' "$IMAGE" | tr '/' '-')"
-            echo "ARTIFACT_PREFIX=$image_hash"
+            echo "CACHE_SCOPE=$cache_scope$key_suffix"
+            echo "ARTIFACT_PREFIX=$image_hash$key_suffix"
           } >> "$GITHUB_ENV"
+          if [ -n "$KEY" ]; then
+            # Read the layers the primary build already exported (the shared
+            # build/base stages), but write only this build's own scope so two
+            # concurrent builds never overwrite each other's cache.
+            {
+              echo "CACHE_FROM<<EOF"
+              echo "type=gha,scope=$cache_scope$key_suffix"
+              echo "type=gha,scope=$cache_scope"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          else
+            echo "CACHE_FROM=type=gha,scope=$cache_scope" >> "$GITHUB_ENV"
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -90,6 +129,7 @@ jobs:
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.context }}/${{ inputs.dockerfile }}
+          target: ${{ inputs.target }}
           platforms: ${{ matrix.platform }}
           build-args: ${{ inputs.build-args }}
           labels: |
@@ -99,7 +139,7 @@ jobs:
           outputs: type=image,name=${{ inputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           sbom: true
           provenance: mode=max
-          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}-${{ matrix.platform }}
+          cache-from: ${{ env.CACHE_FROM }}
           cache-to: type=gha,mode=max,scope=${{ env.CACHE_SCOPE }}-${{ matrix.platform }}
 
       - name: Export digest
@@ -126,9 +166,14 @@ jobs:
       - name: Prepare environment
         env:
           IMAGE: ${{ inputs.image }}
+          KEY: ${{ inputs.key }}
         run: |
           set -euo pipefail
-          echo "ARTIFACT_PREFIX=$(printf '%s' "$IMAGE" | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
+          key_suffix=""
+          if [ -n "$KEY" ]; then
+            key_suffix="-$KEY"
+          fi
+          echo "ARTIFACT_PREFIX=$(printf '%s' "$IMAGE" | sha256sum | cut -c1-12)$key_suffix" >> "$GITHUB_ENV"
 
       - name: Download digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

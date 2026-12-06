@@ -111,10 +111,20 @@ ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway
 | `dsh-v0.2.2-rc.5` | DSH Web, port `3080` | **Current release identity.** Immutable: once published it never moves. |
 | `latest` | DSH Web | Most recent release; same digest as the current identity. |
 | `main` | DSH Web | Development channel rebuilt when image-definition files change on `main`. Not a release; not for production. |
+| `dsh-v0.2.2-rc.5-video-explainer` | DSH Web + FFmpeg, HyperFrames + pinned Chrome, Kokoro voice and Parakeet alignment | Immutable variant release, `linux/amd64` only. |
+| `latest-video-explainer` | Same | Most recent variant release. |
+| `main-video-explainer` | Same | Variant development channel; not for production. |
 
 The example gateway is published under its nested path with the same release
 identity, e.g.
 `ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway:dsh-v0.2.2-rc.5`.
+
+The `-video-explainer` tags are the same package built from the Dockerfile's
+`video-explainer` target: the main image plus everything the
+[video-explainer plugin](https://github.com/sredevopsorg/dsh-plugins/tree/main/plugins/video-explainer)
+needs to render explainer videos offline. It is `linux/amd64` only and larger;
+see [docs/video-explainer-image.md](docs/video-explainer-image.md) before using
+it in Kubernetes (it needs more CPU/memory and `/dev/shm`).
 
 Release identities, channels and rollback rules are explained in
 [docs/versioning.md](docs/versioning.md). Production deployments should pin a
@@ -128,8 +138,10 @@ docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbo
 ## Build from source
 
 ```bash
-make image    # build the main DSH Web image (clones and builds upstream DSH)
-make run      # build it, then run it interactively (needs DEEPSEEK_API_KEY)
+make image                  # build the main DSH Web image (clones and builds upstream DSH)
+make run                    # build it, then run it interactively (needs DEEPSEEK_API_KEY)
+make image-video-explainer  # build the variant (linux/amd64; bakes ~1 GB of tools and models)
+make run-video-explainer    # build and run the variant (adds --shm-size=1g)
 ```
 
 The pins (`DSH_VERSION`, `RELEASE_REVISION`, `PNPM_VERSION`) come from
@@ -190,6 +202,8 @@ The Makefile is the canonical entrypoint. No cluster is needed for `check`,
 | `make test` | Gateway unit tests (`pytest`). |
 | `make lint` | `ruff` + `shellcheck` (+ `yamllint`/`actionlint` when installed). |
 | `make image` | Build the main DSH Web image. |
+| `make image-video-explainer` | Build the video-explainer variant (linux/amd64; bakes Chrome, the models and the Python venv). |
+| `make run-video-explainer` | Build the variant, then run it with `--shm-size=1g`. |
 | `make gateway` | Build the example gateway image locally (`dsh-aaas-gateway:dev`). |
 | `make e2e` | Full kind walkthrough of the multi-tenant example (needs a cluster with agent-sandbox). |
 | `make changelog` | Regenerate `CHANGELOG.md` with git-cliff (release only). |
