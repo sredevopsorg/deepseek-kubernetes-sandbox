@@ -21,8 +21,8 @@ ARG NODE_RUNTIME_IMAGE=docker.io/node:24-trixie-slim@sha256:af02d57b57719b9657a4
 FROM $NODE_BUILD_IMAGE AS build
 
 ARG DSH_REPO=https://github.com/deepseek-ai/deepseek-harness.git
-ARG DSH_VERSION=dsh-v0.2.2-rc.5
-ARG DSH_COMMIT=9c2670d3bce5275e0d1610272958121af87787bb
+ARG DSH_VERSION=dsh-v0.2.3-alpha.4
+ARG DSH_COMMIT=da0d9842537f4ce472691d53ad9467eaa5a0b0a8
 ARG PNPM_VERSION=11.28.5
 
 ENV CI=true \
@@ -67,7 +67,7 @@ RUN cd /opt/dsh \
 # ---------------------------------------------------------------------------
 FROM $NODE_RUNTIME_IMAGE AS runtime
 
-ARG DSH_VERSION=dsh-v0.2.2-rc.5
+ARG DSH_VERSION=dsh-v0.2.3-alpha.4
 ARG RELEASE_REVISION=
 ARG PNPM_VERSION=11.28.5
 ARG VCS_REF=unknown
