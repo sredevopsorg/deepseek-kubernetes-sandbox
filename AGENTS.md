@@ -54,7 +54,7 @@ before changing anything; it encodes the conventions the CI enforces.
 | examples/ | One implementation per directory (contract in docs/examples.md) |
 | examples/dsh-agents-as-a-service/ | The multi-tenant platform example (manifests, gateway, docs, scripts) |
 | examples/minimal-single-tenant/ | The just-one-DSH-Web quickstart |
-| scripts/ | check-versions.sh, check-examples.sh, check-manifests.py, set-version.sh |
+| scripts/ | check-versions.sh, check-examples.sh, check-manifests.py, set-version.sh, read-versions.sh (the one place a workflow reads versions.env) |
 | .dsh/skills/ | Project-local DSH skills (auto-discovered); dsh-agent-sandbox-platform covers platform operation, MCP limits and extension recipes |
 | .github/workflows/ | ci.yaml (lint, dependency-review), ci-python.yaml, ci-manifests.yaml, ci-image.yaml (amd64 build + smoke test on Dockerfile/versions.env changes), reusable _build-image.yaml, build-*, release.yaml, e2e-kind.yaml, pr-title.yaml, codeql.yml |
 

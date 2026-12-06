@@ -31,12 +31,7 @@ jobs:
           version: v0.33.0
           cluster_name: dsh-e2e
       - name: Read versions.env
-        run: |
-          set -euo pipefail
-          while IFS= read -r line; do
-            case "$line" in ''|'#'*) continue ;; esac
-            echo "$line" >> "$GITHUB_ENV"
-          done < versions.env
+        run: ./scripts/read-versions.sh --env >> "$GITHUB_ENV"
       - name: Install agent-sandbox
         run: |
           set -euo pipefail

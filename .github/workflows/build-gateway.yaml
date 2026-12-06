@@ -46,19 +46,7 @@ jobs:
       - name: Read versions.env
         id: meta
         shell: bash
-        run: |
-          set -euo pipefail
-          set -a
-          # shellcheck disable=SC1091
-          source versions.env
-          set +a
-
-          identity="$DSH_VERSION"
-          [ -z "$RELEASE_REVISION" ] || identity="$DSH_VERSION-$RELEASE_REVISION"
-          {
-            echo "identity=$identity"
-            echo "gateway_image=$GATEWAY_IMAGE"
-          } >> "$GITHUB_OUTPUT"
+        run: ./scripts/read-versions.sh --github-output >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and push gateway image
