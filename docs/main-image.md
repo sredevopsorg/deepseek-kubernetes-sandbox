@@ -253,6 +253,10 @@ Release identities, channels and rollback rules are defined in
 [versioning](versioning.md). Tags are immutable, so production deployments should
 pin a digest:
 
+This is the only published image variant: a baked toolchain for the
+video-explainer plugin was prototyped and rejected on size grounds, see
+[ADR-1](adr/0001-no-video-explainer-image-variant.md).
+
 ```bash
 docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.2.2-rc.5
 # ... pin the digest in your deployment manifests:
