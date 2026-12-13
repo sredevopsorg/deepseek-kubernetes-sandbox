@@ -45,10 +45,10 @@ To reproduce the equivalent by hand:
 docker build \
   --build-arg DSH_VERSION=dsh-v0.3.0-rc.1 \
   --build-arg DSH_COMMIT=bb6cdc38265d7e445b9ae6e18ff025cc918a9b87 \
-  --build-arg RELEASE_REVISION= \
+  --build-arg RELEASE_REVISION=r2 \
   --build-arg PNPM_VERSION=11.28.5 \
   --build-arg VCS_REF="$(git rev-parse --short HEAD)" \
-  -t ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1 .
+  -t ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2 .
 ```
 
 ### Build args
@@ -195,7 +195,7 @@ repopulated from the new image (a fresh volume is; Docker copies the image's
 # One-time: create the workspace with the image user's ownership.
 docker run --rm -u 0 --entrypoint sh \
   -v dsh-home:/home/node/.dsh \
-  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1 \
+  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2 \
   -c 'mkdir -p /home/node/.dsh/workspace && chown 1000:1000 /home/node/.dsh/workspace'
 ```
 
@@ -255,7 +255,7 @@ GitHub Container Registry:
 
 | Tag | Meaning |
 | --- | --- |
-| `dsh-v0.3.0-rc.1` | Current release identity. **Immutable**: once published it never moves. |
+| `dsh-v0.3.0-rc.1-r2` | Current release identity. **Immutable**: once published it never moves. |
 | `main` | Development channel rebuilt when image-definition files change on `main`; not a release, not for production. |
 
 Release identities, channels and rollback rules are defined in
@@ -267,7 +267,7 @@ video-explainer plugin was prototyped and rejected on size grounds, see
 [ADR-1](adr/0001-no-video-explainer-image-variant.md).
 
 ```bash
-docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1
+docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2
 # ... pin the digest in your deployment manifests:
 #   image: ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox@sha256:<digest>
 ```
@@ -275,7 +275,7 @@ docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbo
 ## Verifying an image
 
 ```bash
-docker inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1 \
+docker inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2 \
   --format '{{json .Config.Labels}}'
 # org.opencontainers.image.title / .version / .source
 # io.sredevopsorg.dsh.version / io.sredevopsorg.release.revision

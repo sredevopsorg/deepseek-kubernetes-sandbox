@@ -89,8 +89,8 @@ needs kind plus the agent-sandbox CRDs (see the example README).
 ## Versioning and releases
 
 - Release identity = DSH_VERSION plus an optional -rN repository revision.
-  The current identity is dsh-v0.3.0-rc.1: upstream ref dsh-v0.3.0-rc.1 with
-  no repository revision (the first release at that ref). A repository-only
+  The current identity is dsh-v0.3.0-rc.1-r2: upstream ref dsh-v0.3.0-rc.1 with
+  repository revision r2 (a repository-only re-release). A repository-only
   change at the same ref publishes a new -rN.
 - Channels: release tags are immutable; main is the development channel for
   both image packages.
