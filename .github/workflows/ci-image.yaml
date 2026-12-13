@@ -13,7 +13,6 @@ on:
       - Dockerfile
       - .dockerignore
       - versions.env
-      - .github/workflows/ci-image.yaml
   workflow_dispatch:
 
 permissions:

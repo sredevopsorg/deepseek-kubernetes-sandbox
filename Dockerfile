@@ -35,7 +35,7 @@ WORKDIR /src
 
 # Clone the pinned ref and fail closed unless it resolves to DSH_COMMIT. A moved
 # tag would otherwise silently change what the image packages.
-RUN git clone --single-branch --branch "$DSH_VERSION" "$DSH_REPO" . \
+RUN git clone --single-branch --branch "$DSH_VERSION" --depth 1 "$DSH_REPO" . \
  && actual="$(git -C /src rev-parse HEAD)" \
  && if [ "$actual" != "$DSH_COMMIT" ]; then \
       echo "error: $DSH_REPO $DSH_VERSION resolved to $actual, expected DSH_COMMIT $DSH_COMMIT" >&2; \
@@ -43,7 +43,8 @@ RUN git clone --single-branch --branch "$DSH_VERSION" "$DSH_REPO" . \
       exit 1; \
     fi
 
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
 
 RUN pnpm run build
 
@@ -57,10 +58,11 @@ RUN mkdir -p /opt/dsh \
  && rm /opt/dsh.tgz
 
 # ── Production install with npm ──────────────────────────────────────────
-RUN cd /opt/dsh \
- && npm install --omit=dev --no-audit --no-fund \
- && test -f lib/bin.js \
- && node lib/bin.js web --help >/dev/null
+RUN --mount=type=cache,target=/root/.npm \
+    cd /opt/dsh \
+    && npm install --omit=dev --no-audit --no-fund \
+    && test -f lib/bin.js \
+    && node lib/bin.js web --help >/dev/null
 
 # ---------------------------------------------------------------------------
 # Runtime stage
@@ -111,8 +113,7 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
       python3 \
       python3-pip \
       python3-venv \
-    && rm -rf /var/lib/apt/lists/* \
-    && apt-get autoclean -y
+    && rm -rf /var/lib/apt/lists/*
 
 RUN install -d -o node -g node -m 0775 "$HOME" "$DSH_HOME"
 
