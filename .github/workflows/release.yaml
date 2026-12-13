@@ -359,6 +359,7 @@ jobs:
       dockerfile: Dockerfile
       tags: |
         ${{ needs.meta.outputs.gateway_image }}:${{ needs.meta.outputs.identity }}
+        ${{ needs.meta.outputs.gateway_image }}:latest
 
   publish-release:
     name: Changelog and GitHub Release
