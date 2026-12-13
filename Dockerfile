@@ -133,7 +133,30 @@ set -eu
 : "${DSH_PORT:=3080}"
 : "${DSH_HOST:=}"
 : "${DSH_TRUSTED_HOSTS:=}"
-DSH_PUBLIC_URL="${DSH_PUBLIC_URL-http://localhost:${DSH_PORT}}"
+: "${DSH_PUBLIC_SCHEME:=https}"
+: "${DSH_PUBLIC_HOST:=}"
+: "${DSH_USER:=}"
+
+# Advertised URL. DSH prints it, exports DSH_WEB_URL from it, and builds the
+# Remote-connection private link, QR invitation and pairing URL from it; it
+# never derives it from the request Host. Precedence:
+#
+#   1. DSH_PUBLIC_URL, when set to a non-empty value: explicit wins.
+#   2. DSH_PUBLIC_URL set but empty, plus DSH_PUBLIC_HOST and DSH_USER: the
+#      per-user gateway entry, <scheme>://<host>/u/<user>/. The multi-tenant
+#      SandboxTemplate supplies the user from the claim label and the exposure
+#      overlay supplies the host, so a pod behind the gateway advertises a URL
+#      a browser can reach instead of its own pod IP.
+#   3. Unset: the local-development default below.
+#   4. Set but empty with no host/user: no flag, so DSH advertises the bind
+#      origin (port-forward and single-tenant use).
+DSH_COMPOSED_URL=""
+if [ -z "${DSH_PUBLIC_URL+set}" ]; then
+  DSH_PUBLIC_URL="http://localhost:${DSH_PORT}"
+elif [ -z "$DSH_PUBLIC_URL" ] && [ -n "$DSH_PUBLIC_HOST" ] && [ -n "$DSH_USER" ]; then
+  DSH_COMPOSED_URL=1
+  DSH_PUBLIC_URL="${DSH_PUBLIC_SCHEME}://${DSH_PUBLIC_HOST%/}/u/${DSH_USER}/"
+fi
 
 # DSH rejects wildcard hosts. Pick the container/pod's first non-loopback IPv4.
 if [ -z "$DSH_HOST" ]; then
@@ -141,6 +164,8 @@ if [ -z "$DSH_HOST" ]; then
 fi
 
 if [ -n "$DSH_PUBLIC_URL" ]; then
+  # Announce the composed entry (a diagnostic: the token-bearing line is DSH's).
+  [ -z "$DSH_COMPOSED_URL" ] || echo "dsh-entrypoint: advertising ${DSH_PUBLIC_URL}"
   set -- --public-url "$DSH_PUBLIC_URL" "$@"
 fi
 

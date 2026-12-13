@@ -28,6 +28,55 @@ This document covers four **opt-in** controls plus failed-Pod recovery:
 Each setting is independent. Enable only what the cluster supports and test the
 walkthrough after each change.
 
+## Rolling a SandboxTemplate change
+
+A `SandboxTemplate` edit never reaches existing Sandboxes: each Sandbox keeps
+the `podTemplate` it was created from, and warm-pool spares use the
+`OnReplenish` update strategy. Any template change — the runtime class, the
+node selector, or the per-user advertised URL (`DSH_PUBLIC_SCHEME`,
+`DSH_PUBLIC_HOST`, `DSH_USER`) — needs the same rollout:
+
+```bash
+NS=dsh-demo
+# 1. The blueprint for future sandboxes (from the repository root; apply your
+#    own overlay or patch the template instead).
+kubectl apply -k examples/dsh-agents-as-a-service/manifests/exposure/gateway-api-sso
+
+# 2. Warm-pool spares: delete them; the pool replenishes from the template.
+kubectl -n "$NS" delete sandboxes -l agents.x-k8s.io/warm-pool-sandbox
+
+# 3. Claimed sandboxes: patch their snapshot, then recreate the pod.
+PATCH='[
+  {"op": "add", "path": "/spec/podTemplate/spec/containers/0/env/-",
+   "value": {"name": "DSH_PUBLIC_SCHEME", "value": "https"}},
+  {"op": "add", "path": "/spec/podTemplate/spec/containers/0/env/-",
+   "value": {"name": "DSH_PUBLIC_HOST", "value": "dsh-demo.example.com"}},
+  {"op": "add", "path": "/spec/podTemplate/spec/containers/0/env/-",
+   "value": {"name": "DSH_USER", "valueFrom": {"fieldRef":
+     {"fieldPath": "metadata.labels[\"sandbox.users.io/dsh-user\"]"}}}}
+]'
+kubectl -n "$NS" get sandboxes -l '!agents.x-k8s.io/warm-pool-sandbox' \
+  -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\n' | while read -r sb; do
+  kubectl -n "$NS" patch sandbox "$sb" --type=json -p "$PATCH"
+  kubectl -n "$NS" patch sandbox "$sb" --type=merge \
+    -p '{"spec":{"operatingMode":"Suspended"}}'
+done
+```
+
+The patch appends the three entries to the `dsh-web` container, which the
+template defines first; run it once per sandbox (a second run appends duplicates
+that Kubernetes tolerates but the pod spec no longer needs). Use the same
+container-0 path for the project's own rollout, and remove the entries with
+`{"op": "remove", "path": "/spec/podTemplate/spec/containers/0/env/<index>"}`
+to roll back.
+
+The gateway wakes each sandbox on the next request. A sandbox whose template
+lacks `DSH_USER` is skipped by the gateway's one-time identity roll, so the
+patch above is what makes the advertised URL appear for existing users;
+everything else (runtime class, node selector) follows the same pattern with
+its own field. Plan the window: recreating a pod disconnects the user's open
+page and WebSocket, but the PVC and the DSH profile survive.
+
 ## 1. gVisor
 
 ### What it changes

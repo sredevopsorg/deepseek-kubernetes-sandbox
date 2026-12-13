@@ -84,6 +84,13 @@ The entrypoint is `tini -- /usr/local/bin/dsh-entrypoint`:
    `dsh web` command line, and `exec`s it so signals reach the Node process.
 3. `localhost` and `127.0.0.1` are always added to DSH's trusted-host list; each
    `DSH_TRUSTED_HOSTS` entry is added as an extra `--trusted-host`.
+4. When `DSH_PUBLIC_URL` is set but empty and both `DSH_PUBLIC_HOST` and
+   `DSH_USER` are set, the entrypoint composes
+   `<DSH_PUBLIC_SCHEME>://<DSH_PUBLIC_HOST>/u/<DSH_USER>/` and passes it as
+   `--public-url`; it prints one `dsh-entrypoint: advertising …` line as a
+   diagnostic. Unset `DSH_PUBLIC_URL` keeps the `http://localhost:<port>`
+   development default, and an empty value without a host/user passes no flag,
+   so DSH advertises its bind origin.
 
 ### Environment variables
 
@@ -91,7 +98,10 @@ The entrypoint is `tini -- /usr/local/bin/dsh-entrypoint`:
 | --- | --- | --- |
 | `DSH_PORT` | `3080` | Port DSH Web listens on inside the container. |
 | `DSH_HOST` | auto-detected non-loopback IPv4 | Bind address. Leave empty in Kubernetes so the pod IP is used automatically. |
-| `DSH_PUBLIC_URL` | `http://localhost:${DSH_PORT}` | Public base URL used to build links and the launch-token URL printed in the logs. Set it when the container is published on a different host port or behind a proxy. |
+| `DSH_PUBLIC_URL` | `http://localhost:${DSH_PORT}` when unset; the bind origin when set empty | Advertised HTTP(S) root: the launch URL printed in the logs, `DSH_WEB_URL`, the Web GUI URL in agent runtime context, and the address Settings → Remote connection shows and builds its private link, QR invitation and pairing URL from. Non-empty wins over everything. Set-but-empty means "compose, else let DSH advertise the bind origin". DSH never derives it from the request `Host`, so a deployment behind a proxy must supply it. |
+| `DSH_PUBLIC_SCHEME` | `https` | Scheme used when the entrypoint composes the advertised URL (only when `DSH_PUBLIC_HOST` is set). Set `http` for a plain-HTTP exposure. |
+| `DSH_PUBLIC_HOST` | empty | Host used when composing: `<scheme>://<host><path>` is advertised. Empty means no composition. |
+| `DSH_USER` | empty | Path segment used when composing: `DSH_PUBLIC_URL=<scheme>://<host>/u/<DSH_USER>/`. Empty means no composition. The multi-tenant example projects the claim's `sandbox.users.io/dsh-user` label here, so each pod advertises its own gateway entry. |
 | `DSH_TRUSTED_HOSTS` | empty | Extra `Host`/`Origin` allow-list entries, comma- or space-separated. `localhost`/`127.0.0.1` are always trusted. Required when a proxy forwards the browser's `Host`. |
 | `DEEPSEEK_API_KEY` | empty | Provider credential read by DSH. Inject it with `-e`/`envFrom`; never bake it into the image. Only model calls fail when it is missing. |
 | `DSH_HOME` | `/home/node/.dsh` | DSH state directory (conversations, sessions, config, credentials). The agent workspace is its `workspace/` subdirectory; mount one volume here. |

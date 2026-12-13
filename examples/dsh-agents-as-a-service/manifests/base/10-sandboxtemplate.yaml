@@ -130,9 +130,14 @@ spec:
             # still stamp HOME=/workspace keep working until recreated. Keep in
             # sync with the minimal variant:
             # examples/minimal-single-tenant/manifests/10-sandboxtemplate.yaml.
-            # Empty => DSH derives links from the request Host, which the
-            # gateway forwards (plus X-Forwarded-*). Point this at the
-            # gateway base URL if you want hard-coded absolute links instead.
+            # Empty => no --public-url, so DSH advertises its bind origin (the
+            # pod IP). DSH never derives links from the request Host, so the
+            # gateway deployment must supply the browser-facing URL below;
+            # otherwise Settings -> Remote connection shows an unreachable
+            # address and its private link / QR login is refused. DSH_PUBLIC_URL
+            # itself stays empty and is composed by the image entrypoint from
+            # DSH_PUBLIC_SCHEME, DSH_PUBLIC_HOST and DSH_USER; set it to a
+            # non-empty value only to pin one absolute URL for every user.
             - name: DSH_PUBLIC_URL
               value: ""
             # DSH Host/Origin-fences /api. The gateway forwards the browser's
@@ -176,6 +181,32 @@ spec:
             # creation.
             - name: DSH_PERMISSION_MODE
               value: danger-full-access
+            # Advertised URL: the entrypoint composes
+            # <DSH_PUBLIC_SCHEME>://<DSH_PUBLIC_HOST>/u/<DSH_USER>/ when all
+            # three are set and DSH_PUBLIC_URL is empty. The gateway serves each
+            # user under /u/<user>/, so the URL is per pod, not per deployment:
+            # DSH_USER comes from the claim's sandbox.users.io/dsh-user label
+            # (empty for an unclaimed warm-pool spare, which therefore keeps the
+            # bind origin until it is adopted and restarted) and the exposure
+            # overlays copy the public host into DSH_PUBLIC_HOST with the same
+            # replacement that fills DSH_TRUSTED_HOSTS, so the two cannot
+            # diverge.
+            #
+            # DSH_PUBLIC_SCHEME applies only when DSH_PUBLIC_HOST is set; both
+            # exposure variants terminate TLS, so https is the default. A
+            # plain-HTTP exposure (the ingress variant without its tls block)
+            # must set http here. Environment entries are appended after the
+            # three above on purpose: manifests/local/patches/
+            # sandboxtemplate-trusted-hosts.yaml addresses DSH_TRUSTED_HOSTS by
+            # index (env/1).
+            - name: DSH_PUBLIC_SCHEME
+              value: "https"
+            - name: DSH_PUBLIC_HOST
+              value: ""
+            - name: DSH_USER
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['sandbox.users.io/dsh-user']
           # Probes target /favicon.svg: DSH gates / behind its launch-token
           # cookie and answers 401 to an unauthenticated GET, which would
           # otherwise fail readiness and then get the pod killed by liveness.

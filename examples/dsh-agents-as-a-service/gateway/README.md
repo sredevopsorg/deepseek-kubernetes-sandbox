@@ -215,6 +215,32 @@ A close code can only be delivered after the WebSocket upgrade is accepted;
 Starlette would turn an early close into an HTTP 403, which is why WS auth
 failures are `101`, then close `4401`.
 
+### Per-user advertised URL
+
+DSH advertises the URL it was started with, and Settings → Remote connection
+shows it as the access address and builds its private link, QR invitation and
+pairing URL from it. The gateway serves each user under `/u/<user>/`, so the
+correct URL is per pod; the sandbox image composes it from the claim's
+`sandbox.users.io/dsh-user` label, the exposure host, and the scheme.
+
+A warm-pool spare boots DSH before its claim exists, and adoption only patches
+pod metadata, which the running container never sees. The first pod behind a new
+claim would therefore advertise its pod IP. Before serving a sandbox,
+`_resolve_sandbox` checks it once (memoized per sandbox, serialized by a
+per-sandbox lock):
+
+| Pod template | Pod created | Action |
+| --- | --- | --- |
+| has `DSH_USER` | after the claim | none (the pod already knows its user) |
+| has `DSH_USER` | before the claim (warm-pool adoption) | suspend once; the wake-on-connect path recreates the pod with the claim label, so the first boot a browser observes advertises the public URL |
+| no `DSH_USER` (sandbox created before this contract) | any | none; roll the template out as documented in [optional-hardening](../docs/optional-hardening.md#rolling-a-sandboxtemplate-change) |
+
+The roll is best effort: a refused suspend keeps the current pod serving, logs
+one `identity:` line, and leaves the advertised URL at the bind origin until the
+next recreation. It costs one suspend/resume (about 3-5 s) on the first request
+of a newly adopted user and nothing afterwards. The DSH handshake cache is keyed
+by pod UID, so the new pod re-handshakes automatically.
+
 An aborted request is deliberately silent: uvicorn runs with `--no-access-log`,
 and the `499` cannot reach a peer that has already left (uvicorn's `send()` is
 a no-op once the socket is closed). Sandbox resolution, the wake and the DSH
