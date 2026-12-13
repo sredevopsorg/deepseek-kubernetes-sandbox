@@ -51,7 +51,6 @@ workflow.
 | Channel | Image tag | Meaning |
 | --- | --- | --- |
 | Release | `dsh-v0.2.3-alpha.4` | The current immutable release identity. What production should pin (preferably by digest). |
-| `latest` | `latest` | Alias for the most recent release; moves only when a new release is published. |
 | `main` | `main` | Development channel, rebuilt when image or gateway sources change on `main`. Never treat it as a release; it exists so `main` can be tested. |
 
 The same channels exist for every published package, including the nested
@@ -59,7 +58,7 @@ example component image.
 
 `build-main.yaml` and `build-gateway.yaml` also accept an optional
 `workflow_dispatch` `version` input used only as an additional image tag. Use a
-development-only tag with it, never an existing release identity or `latest`:
+development-only tag with it, never an existing release identity:
 release identities remain reserved for `release.yaml`.
 
 ## Release images come from the `main` channel
@@ -68,7 +67,7 @@ A release does not rebuild what `main` already built. `release.yaml` looks up th
 `:main` image for the tag's commit, proves from its labels that it was built from
 that same commit and release identity
 (`org.opencontainers.image.revision` and `org.opencontainers.image.version`), and
-then re-tags that manifest list as the identity and `latest`. Because the list is
+then re-tags that manifest list under the release identity. Because the list is
 copied as-is, the release publishes the very SBOM and provenance attestations the
 channel build produced, and the release digest equals the `:main` digest for that
 commit instead of a second image that merely claims the same revision.
@@ -148,7 +147,7 @@ workflows with a literal version.
    matches [versions.env](../versions.env) and that the upstream ref still
    resolves to `DSH_COMMIT` before building anything.
 6. The workflow publishes multi-arch images for the main image and the example
-   components (the identity tag plus `latest`), creates the GitHub Release from
+   components (the identity tag), creates the GitHub Release from
    the git-cliff notes, and pushes a `chore/changelog-<identity>` branch that
    refreshes `CHANGELOG.md`. Publishing reuses the `main` channel's image for
    that commit ([above](#release-images-come-from-the-main-channel)) and only
@@ -171,7 +170,7 @@ or deleted. Fix forward:
 3. Point deployments at the new digest; keep the broken tag for audit history.
 
 Emergency rollback to the previous release is also a re-deploy of a **previous
-digest**, not a move of `latest`.
+digest**, not a re-tag.
 
 ## Changelog
 

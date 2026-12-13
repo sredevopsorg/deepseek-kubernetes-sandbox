@@ -92,8 +92,8 @@ needs kind plus the agent-sandbox CRDs (see the example README).
   The current identity is dsh-v0.2.3-alpha.4: upstream ref dsh-v0.2.3-alpha.4 with
   no repository revision (the first release at that ref). A repository-only
   change at the same ref publishes a new -rN.
-- Channels: release tags are immutable; latest follows the newest release;
-  main is the development channel for both image packages.
+- Channels: release tags are immutable; main is the development channel for
+  both image packages.
 - A broken release is fixed by publishing -r(N+1), never by re-tagging.
 - The full procedure, compatibility table and rollback rules are in
   docs/versioning.md.

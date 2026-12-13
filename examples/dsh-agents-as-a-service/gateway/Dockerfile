@@ -69,7 +69,7 @@ COPY --chown=$APP_UID:$APP_GID gateway.py .
 EXPOSE 8080
 
 # Run as a fixed non-root UID; HOME=/tmp keeps caches out of the image.
-USER 10000
+USER $APP_UID:$APP_GID
 
 CMD ["uvicorn", "gateway:create_app", "--factory", \
      "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]

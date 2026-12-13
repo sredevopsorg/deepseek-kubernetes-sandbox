@@ -1,6 +1,6 @@
 # Release pipeline. Pushing a tag that matches the identity in versions.env
-# publishes both images (version + latest) by promoting the digest the main
-# channel already built for that commit, creates the GitHub Release from
+# publishes both images under their release identity by promoting the digest
+# the main channel already built for that commit, creates the GitHub Release from
 # git-cliff, and pushes a branch that refreshes CHANGELOG.md on main.
 #
 # The tag must be dsh-vX.Y.Z or dsh-vX.Y.Z-rN and must match versions.env;
@@ -263,7 +263,6 @@ jobs:
             digest="$(./scripts/image-labels.py "$image:main" --digest)" || return 1
             docker buildx imagetools create \
               --tag "$image:$IDENTITY" \
-              --tag "$image:latest" \
               "$image@$digest"
             # imagetools copies the whole manifest list, attestations included:
             # the promoted index must carry exactly as many descriptors as its
@@ -285,7 +284,7 @@ jobs:
                 return 1
               fi
             done
-            echo "$image:$IDENTITY and $image:latest now point at $digest"
+            echo "$image:$IDENTITY now points at $digest"
           }
 
           # A release identity is immutable: if it is already published, leave it
@@ -341,7 +340,6 @@ jobs:
         VCS_REF=${{ github.sha }}
       tags: |
         ${{ needs.meta.outputs.ghcr_image }}:${{ needs.meta.outputs.identity }}
-        ${{ needs.meta.outputs.ghcr_image }}:latest
 
   build-gateway:
     name: Publish gateway image
@@ -361,7 +359,6 @@ jobs:
       dockerfile: Dockerfile
       tags: |
         ${{ needs.meta.outputs.gateway_image }}:${{ needs.meta.outputs.identity }}
-        ${{ needs.meta.outputs.gateway_image }}:latest
 
   publish-release:
     name: Changelog and GitHub Release

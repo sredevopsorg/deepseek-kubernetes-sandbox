@@ -86,7 +86,7 @@ Releases are cut from `main`:
 4. Run `make release-dry-run` and review the generated notes.
 5. Create and push the annotated `dsh-*` release tag. The `release.yaml`
    workflow validates that the tag matches [versions.env](../versions.env), builds
-   and pushes the multi-arch images (version + latest), creates the GitHub
+   and pushes the multi-arch images under the release identity, creates the GitHub
    Release from the git-cliff notes, and opens a `chore(changelog)` PR that
    refreshes `CHANGELOG.md` on `main`.
 6. Merge the changelog PR and any release-branch-only fixes back to `main`.
@@ -117,8 +117,7 @@ historical and unmaintained):
 - they are annotated and point at the release commit on a release branch.
 
 Image tags derive from the same identity and are equally immutable; the mutable
-`latest` and `main` image channels always point at a release or a trunk build
-respectively.
+`main` image channel always points at a trunk build.
 
 ## One-time GitHub settings checklist
 

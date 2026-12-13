@@ -109,7 +109,6 @@ ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway
 | Tag | Contents | Meaning |
 | --- | --- | --- |
 | `dsh-v0.2.3-alpha.4` | DSH Web, port `3080` | **Current release identity.** Immutable: once published it never moves. |
-| `latest` | DSH Web | Most recent release; same digest as the current identity. |
 | `main` | DSH Web | Development channel rebuilt when image-definition files change on `main`. Not a release; not for production. |
 
 The example gateway is published under its nested path with the same release

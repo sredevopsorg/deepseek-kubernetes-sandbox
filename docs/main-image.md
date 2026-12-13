@@ -246,7 +246,6 @@ GitHub Container Registry:
 | Tag | Meaning |
 | --- | --- |
 | `dsh-v0.2.3-alpha.4` | Current release identity. **Immutable**: once published it never moves. |
-| `latest` | Most recent release; points at the same digest as the current identity. |
 | `main` | Development channel rebuilt when image-definition files change on `main`; not a release, not for production. |
 
 Release identities, channels and rollback rules are defined in
