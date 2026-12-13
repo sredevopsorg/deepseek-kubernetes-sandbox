@@ -502,6 +502,33 @@ The exposure overlays set this for you from the Ingress rule host
 enable the `sandboxtemplate-trusted-hosts.yaml` patch in the local overlay or
 edit the base template.
 
+### Advertised URL (`DSH_PUBLIC_URL`)
+
+DSH advertises the URL it was started with: the printed launch URL,
+`DSH_WEB_URL`, the Web GUI URL in the agent's runtime context, and the address
+Settings → Remote connection displays and builds its private link, QR invitation
+and pairing URL from. It does **not** derive that URL from the request `Host`,
+so `DSH_PUBLIC_URL` empty (the base default) makes DSH advertise its bind
+origin — a pod IP no browser can reach. The private link and QR login are then
+refused outright: DSH rejects a login request whose `Host` differs from the
+advertised host.
+
+The gateway serves every user under `/u/<user>/`, so the right URL is per pod,
+not per deployment. The image entrypoint composes it from three variables when
+`DSH_PUBLIC_URL` is empty:
+
+| Variable | Source |
+| --- | --- |
+| `DSH_PUBLIC_SCHEME` | `https` in the template; set `http` for a plain-HTTP exposure |
+| `DSH_PUBLIC_HOST` | Copied by the exposure overlay from the Ingress rule host or HTTPRoute hostname — the same replacement that fills `DSH_TRUSTED_HOSTS` |
+| `DSH_USER` | The claim's `sandbox.users.io/dsh-user` label, projected with a Downward API `fieldRef` (empty for an unclaimed warm-pool spare) |
+
+The resulting URL is `https://dsh-demo.example.com/u/<user>/`. Because DSH reads
+it at process start, and a warm-pool spare boots before its claim exists, the
+gateway suspends a just-adopted sandbox once so the pod is recreated with the
+claim's label; the first browser request wakes it (about 3-5 s, once per user).
+See the [gateway README](gateway/README.md#per-user-advertised-url).
+
 The same applies to a local `docker run`: the printed token URL uses
 `DSH_PUBLIC_URL` if set, otherwise `http://localhost:<DSH_PORT>`.
 

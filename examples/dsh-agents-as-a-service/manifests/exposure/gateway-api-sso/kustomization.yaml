@@ -14,7 +14,9 @@
 #     the Gateway listener), TRUSTED_PROXY_HOPS="2" (Traefik + oauth2-proxy
 #     append to X-Forwarded-For) and ALLOW_INSECURE_COOKIES removed;
 #   - the HTTPRoute hostname is copied into the SandboxTemplate
-#     DSH_TRUSTED_HOSTS env, so the browser host is trusted on /api.
+#     DSH_TRUSTED_HOSTS env (so the browser host is trusted on /api) and into
+#     DSH_PUBLIC_HOST, which the image entrypoint composes with the claim's
+#     user into the per-user advertised URL.
 #
 # The committed *.yaml.example Secret templates are deliberately NOT resources:
 # create the real Secrets first (see ../README.md), they never enter git.
@@ -91,3 +93,14 @@ replacements:
           name: dsh-web
         fieldPaths:
           - spec.podTemplate.spec.containers.[name=dsh-web].env.[name=DSH_TRUSTED_HOSTS].value
+      # Advertised URL: the entrypoint composes
+      # https://<host>/u/<user>/ for Settings -> Remote connection, the printed
+      # launch URL and DSH_WEB_URL. Same source as the fence, so they cannot
+      # diverge; the TLS Gateway listener means the scheme stays https.
+      - select:
+          group: extensions.agents.x-k8s.io
+          version: v1beta1
+          kind: SandboxTemplate
+          name: dsh-web
+        fieldPaths:
+          - spec.podTemplate.spec.containers.[name=dsh-web].env.[name=DSH_PUBLIC_HOST].value

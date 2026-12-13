@@ -81,7 +81,8 @@ docker run -d --name dsh-web -p 18081:3080 \
 | `DEEPSEEK_API_KEY` | empty | Provider credential consumed by DSH. Inject it; never bake it into the image or commit it. |
 | `DSH_PORT` | `3080` | Port DSH Web listens on inside the container. |
 | `DSH_HOST` | auto-detected pod/container IP | Bind address. Leave empty in Kubernetes. |
-| `DSH_PUBLIC_URL` | `http://localhost:${DSH_PORT}` | Public base URL used in generated links and the launch-token URL in the logs. |
+| `DSH_PUBLIC_URL` | `http://localhost:${DSH_PORT}` when unset; bind origin when empty | Advertised URL: the printed launch URL, `DSH_WEB_URL`, and the address the Remote-connection settings page shows. DSH never derives it from the request `Host`, so a proxied deployment must supply it. |
+| `DSH_PUBLIC_SCHEME` / `DSH_PUBLIC_HOST` / `DSH_USER` | `https` / empty / empty | When `DSH_PUBLIC_URL` is set but empty, the entrypoint composes `<scheme>://<host>/u/<user>/` from these three; the multi-tenant example fills the host from the exposure route and the user from the claim label. |
 | `DSH_TRUSTED_HOSTS` | empty | Extra trusted `Host`/`Origin` entries, comma/space separated. |
 | `DSH_HOME` | `/home/node/.dsh` | DSH state directory; the agent workspace is its `workspace/` subdirectory. Mount one volume here. |
 | `HOME` | `/home/node/.dsh/workspace` | OS home and process working directory. DSH's folder picker starts here. |

@@ -16,6 +16,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -28,6 +29,7 @@ from gateway import (
     Session,
     Settings,
     UserExists,
+    advertises_user,
     browser_proto,
     claim_name,
     claim_user,
@@ -38,6 +40,7 @@ from gateway import (
     filtered_query,
     gateway_managed,
     parse_dsh_launch_token,
+    parse_timestamp,
     rewrite_location,
     same_origin,
     sessions_running,
@@ -3132,3 +3135,143 @@ def test_settings_sse_keepalive_interval(monkeypatch):
     assert Settings.from_env().sse_keepalive_interval == 15.0
     monkeypatch.setenv("SSE_KEEPALIVE_INTERVAL", "2.5")
     assert Settings.from_env().sse_keepalive_interval == 2.5
+
+
+# --- per-user advertised URL ----------------------------------------------
+
+
+def sandbox_with_user_env(
+    user="alice", booted_at="2026-12-01T00:00:00Z", claimed_at="2026-12-02T00:00:00Z"
+):
+    """A claimed sandbox whose pod template carries the per-user URL contract."""
+    sandbox_name, pod_name = f"dsh-{user}-sbx", f"dsh-{user}-sbx"
+    return {
+        "metadata": {"name": sandbox_name, "annotations": {}},
+        "spec": {
+            "podTemplate": {
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "dsh-web",
+                            "env": [
+                                {"name": "DSH_PUBLIC_URL", "value": ""},
+                                {
+                                    "name": "DSH_USER",
+                                    "valueFrom": {
+                                        "fieldRef": {
+                                            "fieldPath": "metadata.labels['sandbox.users.io/dsh-user']"
+                                        }
+                                    },
+                                },
+                            ],
+                        }
+                    ]
+                }
+            }
+        },
+        "status": {
+            "conditions": [{"type": "Ready", "status": "True"}],
+            "serviceFQDN": FQDN,
+            "podIPs": [POD_IP],
+        },
+        "_booted_at": booted_at,
+        "_claimed_at": claimed_at,
+        "_pod": pod_name,
+    }
+
+
+def claimed(sandbox):
+    """The claim that adopted ``sandbox``, with its creation time."""
+    return {
+        "metadata": {
+            "name": claim_name("alice"),
+            "annotations": {"aaas.example.com/managed-by": "dsh-gateway"},
+            "creationTimestamp": sandbox["_claimed_at"],
+        },
+        "status": {"sandbox": {"name": sandbox["metadata"]["name"]}},
+    }
+
+
+def install_identity(env, sandbox):
+    """Register the sandbox, its claim and its pre-claim pod in the fake API."""
+    env.k8s.claims["alice"] = claimed(sandbox)
+    env.k8s.sandboxes[sandbox["metadata"]["name"]] = sandbox
+    env.k8s.pods[sandbox["_pod"]] = {
+        "metadata": {
+            "name": sandbox["_pod"],
+            "uid": POD_UID,
+            "creationTimestamp": sandbox["_booted_at"],
+        },
+    }
+    return sandbox
+
+
+def test_advertises_user_reads_only_the_matching_container():
+    assert advertises_user(sandbox_with_user_env()) is True
+    assert advertises_user({"spec": {}}) is False
+    other = sandbox_with_user_env()
+    other["spec"]["podTemplate"]["spec"]["containers"][0]["name"] = "sidecar"
+    assert advertises_user(other) is False
+    assert parse_timestamp("2026-12-01T00:00:00Z") < parse_timestamp("2026-12-02T00:00:00Z")
+    assert parse_timestamp(None) is None
+    assert parse_timestamp("not a timestamp") is None
+
+
+@pytest.mark.asyncio
+async def test_identity_recreates_a_pod_that_booted_before_its_claim(env):
+    """The warm-pool adoption race: suspend once so DSH learns its user."""
+    sandbox = install_identity(env, sandbox_with_user_env())
+    suspended = []
+
+    async def suspend(name, mode):
+        suspended.append((name, mode))
+        env.k8s.pods.pop(name, None)  # the controller deletes the pod
+
+    env.k8s.patch_operating_mode = suspend
+
+    fresh = await env.gateway._ensure_sandbox_identity("alice", claimed(sandbox), sandbox)
+
+    assert suspended == [(sandbox["metadata"]["name"], "Suspended")]
+    assert fresh is not None
+    # Memoized: a later request neither re-reads the pod nor suspends again.
+    again = await env.gateway._ensure_sandbox_identity("alice", claimed(sandbox), sandbox)
+    assert again is not None
+    assert suspended == [(sandbox["metadata"]["name"], "Suspended")]
+
+
+@pytest.mark.asyncio
+async def test_identity_skips_a_pod_created_after_its_claim(env):
+    """A cold-provisioned or already-recreated pod already knows its user."""
+    sandbox = install_identity(env, sandbox_with_user_env(booted_at="2026-12-03T00:00:00Z"))
+    env.k8s.patch_operating_mode = AsyncMock()
+
+    await env.gateway._ensure_sandbox_identity("alice", claimed(sandbox), sandbox)
+
+    env.k8s.patch_operating_mode.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_identity_skips_a_sandbox_without_the_user_contract(env):
+    """A sandbox created before DSH_USER exists needs the template rollout, not a roll."""
+    sandbox = {
+        "metadata": {"name": "dsh-alice-sbx"},
+        "spec": {},
+        "status": {"conditions": [{"type": "Ready", "status": "True"}], "serviceFQDN": FQDN},
+    }
+    env.k8s.sandboxes["dsh-alice-sbx"] = sandbox
+    claim = {"metadata": {"name": claim_name("alice"), "creationTimestamp": "2026-12-02T00:00:00Z"}}
+    env.k8s.patch_operating_mode = AsyncMock()
+
+    assert await env.gateway._ensure_sandbox_identity("alice", claim, sandbox) is sandbox
+    env.k8s.patch_operating_mode.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_identity_never_fails_a_request_when_the_roll_fails(env):
+    """A refused suspend keeps the current pod serving instead of erroring."""
+    sandbox = install_identity(env, sandbox_with_user_env())
+    env.k8s.patch_error = ApiException(status=409, reason="conflict")
+
+    assert await env.gateway._ensure_sandbox_identity("alice", claimed(sandbox), sandbox) is sandbox
+    # The failed attempt is memoized too, so a broken roll cannot retry per request.
+    assert sandbox["metadata"]["name"] in env.gateway.state.identity

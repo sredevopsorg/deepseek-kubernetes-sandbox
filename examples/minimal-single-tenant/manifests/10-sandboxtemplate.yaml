@@ -97,8 +97,12 @@ spec:
             # workspace; sessions, config and credentials stay at the DSH_HOME
             # root. Rationale in full at
             # examples/dsh-agents-as-a-service/manifests/base/10-sandboxtemplate.yaml.
-            # Empty => DSH derives links from the request Host. Keep it empty
-            # when fronting the sandbox with a proxy/gateway.
+            # Empty => no --public-url, so DSH advertises its bind origin. That
+            # is the intended value for a single sandbox reached by
+            # port-forward; DSH does NOT derive links from the request Host.
+            # A proxy that serves this sandbox under a public URL must set this
+            # to that URL instead (the multi-tenant example composes a per-user
+            # one from DSH_PUBLIC_SCHEME/DSH_PUBLIC_HOST/DSH_USER).
             - name: DSH_PUBLIC_URL
               value: ""
             # DSH Host/Origin-fences /api. Empty trusts only localhost, which

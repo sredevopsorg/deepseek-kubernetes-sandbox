@@ -48,6 +48,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from urllib.parse import (
     parse_qs,
     parse_qsl,
@@ -220,6 +221,36 @@ def derive_state(sandbox: dict | None) -> str:
     if mode == "Suspended":
         return "Suspended" if condition(sandbox, "Suspended") else "Suspending"
     return "Ready" if condition(sandbox, "Ready") else "Waking"
+
+
+def advertises_user(sandbox: dict | None, container: str = "dsh-web") -> bool:
+    """True when the sandbox's pod template can compose a per-user public URL.
+
+    The image entrypoint composes ``--public-url`` from
+    ``DSH_PUBLIC_SCHEME``/``DSH_PUBLIC_HOST``/``DSH_USER``. A sandbox created
+    before that contract has no ``DSH_USER`` env in its pod template, so
+    recreating its pod cannot advertise the gateway URL and the documented
+    template rollout must patch the spec first.
+    """
+    pod_spec = (sandbox or {}).get("spec", {}).get("podTemplate", {}).get("spec", {}) or {}
+    containers = pod_spec.get("containers") or []
+    for candidate in containers:
+        if (candidate or {}).get("name") != container:
+            continue
+        for entry in candidate.get("env") or []:
+            if (entry or {}).get("name") == "DSH_USER":
+                return True
+    return False
+
+
+def parse_timestamp(value) -> datetime | None:
+    """Parse a Kubernetes RFC 3339 timestamp, or None when it is absent."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def sessions_running(payload) -> bool | None:
@@ -804,6 +835,11 @@ class GatewayState:
     sessions: dict[str, Session] = field(default_factory=dict)
     # Auth rate limiting: client -> (window start, attempts in window).
     auth_rate: dict[str, tuple[float, int]] = field(default_factory=dict)
+    # Sandbox names already checked for a per-user advertised URL (memo for
+    # ``_ensure_sandbox_identity``; correctness does not depend on it).
+    identity: set[str] = field(default_factory=set)
+    # Sandbox name -> lock serializing that check/roll across requests.
+    identity_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -1097,6 +1133,7 @@ class Gateway:
         sandbox = await self._sandbox_of(claim)
         if sandbox is None:
             raise SandboxUnavailable("sandbox not provisioned yet")
+        sandbox = await self._ensure_sandbox_identity(user, claim, sandbox)
         if derive_state(sandbox) != "Ready":
             # Wake-on-connect: safe in ANY state, including mid-suspension.
             self._clear_handshake(user)
@@ -1112,6 +1149,73 @@ class Gateway:
         if not fqdn:
             raise SandboxUnavailable("sandbox has no service FQDN yet")
         return sandbox, fqdn
+
+    async def _ensure_sandbox_identity(self, user: str, claim: dict, sandbox: dict) -> dict:
+        """Recreate a pod that booted before its claim so DSH can advertise its URL.
+
+        A warm-pool spare boots DSH before any claim exists, so the container
+        environment stamped at pod creation has no user: the claim's
+        ``sandbox.users.io/dsh-user`` label only reaches the *running* pod, as a
+        metadata patch that the kubelet does not feed back into the process.
+        DSH therefore advertises its bind origin (the pod IP) instead of the
+        per-user gateway URL, which makes Settings -> Remote connection show an
+        unreachable address and refuses its private link and QR login.
+
+        Suspend such a sandbox once. The caller's normal wake path recreates the
+        pod from the sandbox's own pod template, which by then carries the claim
+        label, so the entrypoint composes the public URL from the first boot a
+        browser can observe.
+
+        Best effort: a sandbox that already advertises the user, predates the
+        ``DSH_USER`` contract, or cannot be suspended keeps serving, and the
+        advertised URL stays at the bind origin until some later recreation.
+        """
+        name = (sandbox.get("metadata") or {}).get("name")
+        if not name or name in self.state.identity:
+            return sandbox
+        lock = self.state.identity_locks.setdefault(name, asyncio.Lock())
+        async with lock:
+            if name in self.state.identity:
+                return sandbox
+            if not advertises_user(sandbox, self.settings.dsh_container):
+                # No DSH_USER in the pod template: a sandbox created before the
+                # per-user URL contract. Recreating its pod cannot help; the
+                # documented template rollout patches the spec first.
+                self.state.identity.add(name)
+                return sandbox
+            try:
+                pod = await self.k8s.get_pod(self._pod_name(sandbox))
+                pod_meta = (pod or {}).get("metadata") or {}
+                claimed_at = parse_timestamp((claim.get("metadata") or {}).get("creationTimestamp"))
+                booted_at = parse_timestamp(pod_meta.get("creationTimestamp"))
+                created_after_claim = (
+                    claimed_at is not None and booted_at is not None and booted_at >= claimed_at
+                )
+                if pod is None or claimed_at is None or booted_at is None or created_after_claim:
+                    # No pod yet (its template already has the label) or a pod
+                    # created after the claim: nothing to fix.
+                    self.state.identity.add(name)
+                    return sandbox
+                print(
+                    f"identity: {name} booted before its claim; recreating the pod "
+                    "so DSH advertises the per-user URL",
+                    flush=True,
+                )
+                self._clear_handshake(user)
+                await self.k8s.patch_operating_mode(name, "Suspended")
+                deadline = time.monotonic() + self.settings.wake_timeout
+                while time.monotonic() < deadline:
+                    if await self.k8s.get_pod(self._pod_name(sandbox)) is None:
+                        break
+                    await asyncio.sleep(0.25)
+                self.state.identity.add(name)
+                return await self.k8s.get_sandbox(name) or sandbox
+            except Exception as exc:
+                # Keep the current pod serving. The URL is cosmetic next to a
+                # working workspace, and the next suspend/resume fixes it.
+                print(f"identity: could not recreate {name}: {type(exc).__name__}", flush=True)
+                self.state.identity.add(name)
+                return sandbox
 
     def _pod_name(self, sandbox: dict) -> str:
         annotations = sandbox.get("metadata", {}).get("annotations") or {}
