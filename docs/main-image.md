@@ -43,12 +43,12 @@ To reproduce the equivalent by hand:
 
 ```bash
 docker build \
-  --build-arg DSH_VERSION=dsh-v0.2.3-alpha.4 \
-  --build-arg DSH_COMMIT=da0d9842537f4ce472691d53ad9467eaa5a0b0a8 \
+  --build-arg DSH_VERSION=dsh-v0.3.0-rc.1 \
+  --build-arg DSH_COMMIT=bb6cdc38265d7e445b9ae6e18ff025cc918a9b87 \
   --build-arg RELEASE_REVISION= \
   --build-arg PNPM_VERSION=11.28.5 \
   --build-arg VCS_REF="$(git rev-parse --short HEAD)" \
-  -t ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.2.3-alpha.4 .
+  -t ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1 .
 ```
 
 ### Build args
@@ -56,15 +56,15 @@ docker build \
 | Arg | Default / source | Purpose |
 | --- | --- | --- |
 | `DSH_REPO` | `https://github.com/deepseek-ai/deepseek-harness.git` | Upstream DSH repository to clone. |
-| `DSH_VERSION` | `DSH_VERSION` in [versions.env](../versions.env) | Upstream DSH git tag/ref to package (the base tag, e.g. `dsh-v0.2.3-alpha.4`), not the release identity. The Dockerfile records it as `io.sredevopsorg.dsh.version` and (for local builds) `org.opencontainers.image.version`; published builds set the version label to the full release identity. |
+| `DSH_VERSION` | `DSH_VERSION` in [versions.env](../versions.env) | Upstream DSH git tag/ref to package (the base tag, e.g. `dsh-v0.3.0-rc.1`), not the release identity. The Dockerfile records it as `io.sredevopsorg.dsh.version` and (for local builds) `org.opencontainers.image.version`; published builds set the version label to the full release identity. |
 | `DSH_COMMIT` | `DSH_COMMIT` in [versions.env](../versions.env) | Full commit SHA `DSH_VERSION` must resolve to upstream. The build stage fails unless `git rev-parse HEAD` in the clone equals this value, which pins the source independently of a movable tag. |
 | `RELEASE_REVISION` | `RELEASE_REVISION` in [versions.env](../versions.env) | Repository revision suffix (`rN`), recorded in `io.sredevopsorg.release.revision`. The release identity is `DSH_VERSION` plus `-RELEASE_REVISION` when set. See [versioning](versioning.md). |
-| `PNPM_VERSION` | `PNPM_VERSION` in [versions.env](../versions.env) | pnpm version activated with corepack in both stages. |
+| `PNPM_VERSION` | `PNPM_VERSION` in [versions.env](../versions.env) | pnpm version installed from npm with `npm install --global` in both stages. Node.js 25 and later ship no Corepack binary, so the pin is installed directly and records the same version DSH declares in `packageManager`. |
 | `VCS_REF` | `git rev-parse --short HEAD` (via `make image`) | Source revision recorded for traceability. |
-| `NODE_BUILD_IMAGE` | `docker.io/node:24-trixie@sha256:6e5d4c38403930b420404f190be8563396dca2bd156a6cb4722707b0efcf6fc1` | Build-stage base image, pinned to the multi-arch index digest. |
-| `NODE_RUNTIME_IMAGE` | `docker.io/node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0` | Runtime-stage base image, pinned to the multi-arch index digest. |
+| `NODE_BUILD_IMAGE` | `docker.io/node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff` | Build-stage base image, pinned to the multi-arch index digest. |
+| `NODE_RUNTIME_IMAGE` | `docker.io/node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818` | Runtime-stage base image, pinned to the multi-arch index digest. |
 
-Base images are pinned by digest because tags are mutable: `node:24-trixie` can be
+Base images are pinned by digest because tags are mutable: `node:26-trixie` can be
 re-pointed at a new build at any time. Bumping the tag and its digest is a
 deliberate, reviewable change in [versions.env](../versions.env); environments that
 mirror the image should also mirror the `node` digest they build from.
@@ -185,7 +185,7 @@ repopulated from the new image (a fresh volume is; Docker copies the image's
 # One-time: create the workspace with the image user's ownership.
 docker run --rm -u 0 --entrypoint sh \
   -v dsh-home:/home/node/.dsh \
-  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.2.3-alpha.4 \
+  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1 \
   -c 'mkdir -p /home/node/.dsh/workspace && chown 1000:1000 /home/node/.dsh/workspace'
 ```
 
@@ -245,7 +245,7 @@ GitHub Container Registry:
 
 | Tag | Meaning |
 | --- | --- |
-| `dsh-v0.2.3-alpha.4` | Current release identity. **Immutable**: once published it never moves. |
+| `dsh-v0.3.0-rc.1` | Current release identity. **Immutable**: once published it never moves. |
 | `main` | Development channel rebuilt when image-definition files change on `main`; not a release, not for production. |
 
 Release identities, channels and rollback rules are defined in
@@ -257,7 +257,7 @@ video-explainer plugin was prototyped and rejected on size grounds, see
 [ADR-1](adr/0001-no-video-explainer-image-variant.md).
 
 ```bash
-docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.2.3-alpha.4
+docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1
 # ... pin the digest in your deployment manifests:
 #   image: ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox@sha256:<digest>
 ```
@@ -265,7 +265,7 @@ docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbo
 ## Verifying an image
 
 ```bash
-docker inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.2.3-alpha.4 \
+docker inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1 \
   --format '{{json .Config.Labels}}'
 # org.opencontainers.image.title / .version / .source
 # io.sredevopsorg.dsh.version / io.sredevopsorg.release.revision

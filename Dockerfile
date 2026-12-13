@@ -12,8 +12,8 @@
 #   VCS_REF               this repository's commit, recorded in OCI labels
 #   NODE_BUILD_IMAGE      node image used to build DSH (pinned by digest)
 #   NODE_RUNTIME_IMAGE    node image used at runtime (pinned by digest)
-ARG NODE_BUILD_IMAGE=docker.io/node:24-trixie@sha256:6e5d4c38403930b420404f190be8563396dca2bd156a6cb4722707b0efcf6fc1
-ARG NODE_RUNTIME_IMAGE=docker.io/node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0
+ARG NODE_BUILD_IMAGE=docker.io/node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
+ARG NODE_RUNTIME_IMAGE=docker.io/node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 # ---------------------------------------------------------------------------
 # Build stage: clone DSH at the pinned ref, build, and package the CLI.
@@ -21,15 +21,18 @@ ARG NODE_RUNTIME_IMAGE=docker.io/node:24-trixie-slim@sha256:af02d57b57719b9657a4
 FROM $NODE_BUILD_IMAGE AS build
 
 ARG DSH_REPO=https://github.com/deepseek-ai/deepseek-harness.git
-ARG DSH_VERSION=dsh-v0.2.3-alpha.4
-ARG DSH_COMMIT=da0d9842537f4ce472691d53ad9467eaa5a0b0a8
+ARG DSH_VERSION=dsh-v0.3.0-rc.1
+ARG DSH_COMMIT=bb6cdc38265d7e445b9ae6e18ff025cc918a9b87
 ARG PNPM_VERSION=11.28.5
 
 ENV CI=true \
     NODE_OPTIONS=--max-old-space-size=4096
 
-RUN corepack enable \
- && corepack prepare "pnpm@$PNPM_VERSION" --activate
+# Node.js 25 and later ship no Corepack binary, so pnpm is installed from npm
+# with the pinned version instead. The version matches DSH's packageManager
+# field, so pnpm never switches itself at install time.
+RUN npm install --global --no-audit --no-fund "pnpm@$PNPM_VERSION" \
+ && pnpm --version
 
 WORKDIR /src
 
@@ -69,7 +72,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # ---------------------------------------------------------------------------
 FROM $NODE_RUNTIME_IMAGE AS runtime
 
-ARG DSH_VERSION=dsh-v0.2.3-alpha.4
+ARG DSH_VERSION=dsh-v0.3.0-rc.1
 ARG RELEASE_REVISION=
 ARG PNPM_VERSION=11.28.5
 ARG VCS_REF=unknown
@@ -117,8 +120,7 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
 
 RUN install -d -o node -g node -m 0775 "$HOME" "$DSH_HOME"
 
-RUN corepack enable && \
-    corepack prepare "pnpm@$PNPM_VERSION" --activate && \
+RUN npm install --global --no-audit --no-fund "pnpm@$PNPM_VERSION" && \
     pnpm --version
 
 COPY --from=build --chown=node:node /opt/dsh /app
