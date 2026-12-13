@@ -73,7 +73,7 @@ RUN --mount=type=cache,target=/root/.npm \
 FROM $NODE_RUNTIME_IMAGE AS runtime
 
 ARG DSH_VERSION=dsh-v0.3.0-rc.1
-ARG RELEASE_REVISION=
+ARG RELEASE_REVISION=r2
 ARG PNPM_VERSION=11.28.5
 ARG VCS_REF=unknown
 
