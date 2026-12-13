@@ -15,15 +15,15 @@ release identity = DSH_VERSION + optional "-" + RELEASE_REVISION
 
 | Piece | Meaning |
 | --- | --- |
-| `DSH_VERSION` | The upstream DeepSeek Harness git ref being packaged, e.g. `dsh-v0.2.3-alpha.4`. It mirrors upstream's own tag and is not the release identity. |
+| `DSH_VERSION` | The upstream DeepSeek Harness git ref being packaged, e.g. `dsh-v0.3.0-rc.1`. It mirrors upstream's own tag and is not the release identity. |
 | `RELEASE_REVISION` | An optional repository revision at that DSH ref: empty for the first release, `rN` (`N >= 2`) for a repository-only re-release. |
 
 Examples:
 
-- `DSH_VERSION=dsh-v0.2.3-alpha.4`, `RELEASE_REVISION=` → identity
-  `dsh-v0.2.3-alpha.4` (first release at that upstream ref).
-- `DSH_VERSION=dsh-v0.2.3-alpha.4`, `RELEASE_REVISION=<rN>` → identity
-  `dsh-v0.2.3-alpha.4` with the revision appended (repository-only re-release;
+- `DSH_VERSION=dsh-v0.3.0-rc.1`, `RELEASE_REVISION=` → identity
+  `dsh-v0.3.0-rc.1` (first release at that upstream ref).
+- `DSH_VERSION=dsh-v0.3.0-rc.1`, `RELEASE_REVISION=<rN>` → identity
+  `dsh-v0.3.0-rc.1` with the revision appended (repository-only re-release;
   no DSH upgrade).
 - `DSH_VERSION=<ref>`, `RELEASE_REVISION=rN` → identity `<ref>-rN` (for example,
   documentation, CI or gateway changes on top of an already-released ref). The
@@ -39,8 +39,8 @@ with an empty revision); a repository-only change at the same DSH ref increments
 change what an existing deployment runs. A fix therefore publishes a new identity;
 see the rules above.
 
-The current identity is `dsh-v0.2.3-alpha.4`: the upstream ref
-`dsh-v0.2.3-alpha.4` with no repository revision (the first release at that ref).
+The current identity is `dsh-v0.3.0-rc.1`: the upstream ref
+`dsh-v0.3.0-rc.1` with no repository revision (the first release at that ref).
 A later repository-only change at this ref appends `-rN`. The identity is stored in
 [versions.env](../versions.env) and consumed everywhere: the Dockerfile labels
 (version and revision), the example manifests, the Makefile and the release
@@ -50,7 +50,7 @@ workflow.
 
 | Channel | Image tag | Meaning |
 | --- | --- | --- |
-| Release | `dsh-v0.2.3-alpha.4` | The current immutable release identity. What production should pin (preferably by digest). |
+| Release | `dsh-v0.3.0-rc.1` | The current immutable release identity. What production should pin (preferably by digest). |
 | `main` | `main` | Development channel, rebuilt when image or gateway sources change on `main`. Never treat it as a release; it exists so `main` can be tested. |
 
 The same channels exist for every published package, including the nested
@@ -84,12 +84,12 @@ Values from [versions.env](../versions.env) at the current identity:
 | Component | Pin | Source |
 | --- | --- | --- |
 | Upstream DSH source | `DSH_REPO` | [versions.env](../versions.env) |
-| DSH ref | `dsh-v0.2.3-alpha.4` | `DSH_VERSION` |
-| DSH commit | `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` | `DSH_COMMIT`; the main image build fails unless the clone's `HEAD` matches |
+| DSH ref | `dsh-v0.3.0-rc.1` | `DSH_VERSION` |
+| DSH commit | `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87` | `DSH_COMMIT`; the main image build fails unless the clone's `HEAD` matches |
 | Repository revision | _(none)_ | `RELEASE_REVISION` (empty) |
 | pnpm | `11.28.5` | `PNPM_VERSION` |
-| Node build image | `docker.io/node:24-trixie@sha256:6e5d4c38403930b420404f190be8563396dca2bd156a6cb4722707b0efcf6fc1` | `NODE_BUILD_IMAGE`, digest-pinned |
-| Node runtime image | `docker.io/node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0` | `NODE_RUNTIME_IMAGE`, digest-pinned |
+| Node build image | `docker.io/node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff` | `NODE_BUILD_IMAGE`, digest-pinned (Node 26.15.0, which clears DSH's `>=26.13.1` floor) |
+| Node runtime image | `docker.io/node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818` | `NODE_RUNTIME_IMAGE`, digest-pinned |
 | Gateway Python image | `docker.io/python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159` | `GATEWAY_PYTHON_IMAGE`, digest-pinned |
 | agent-sandbox (CRDs) | `v1.0.10` | `AGENT_SANDBOX_VERSION`, used by the examples and CI dry-run |
 | Kubernetes Gateway API | `v1.6.1` | `GATEWAY_API_VERSION`, used by the SSO exposure variant |
@@ -205,7 +205,7 @@ Release identities are immutable in theory; deployments should still pin the
 _resolved_ digest for reproducibility and supply-chain safety:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.2.3-alpha.4
+docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1
 # then, in the deployment:
 #   image: ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox@sha256:<digest>
 ```
