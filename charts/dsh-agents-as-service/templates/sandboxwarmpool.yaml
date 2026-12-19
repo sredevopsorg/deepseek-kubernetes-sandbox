@@ -1,0 +1,13 @@
+{{- if .Values.warmPool.enabled -}}
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: {{ .Values.warmPool.name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dsh-agents-as-service.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.warmPool.replicas }}
+  sandboxTemplateRef:
+    name: {{ .Values.sandboxTemplate.name | quote }}
+{{- end -}}

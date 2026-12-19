@@ -1,0 +1,20 @@
+apiVersion: v2
+name: dsh-agents-as-service
+description: A simple PoC Helm chart for the DeepSeek Harness Web "agents as a service" platform. Deploys a SandboxTemplate, a warm pool of pre-warmed DSH Web sandboxes, and the namespace they live in. Users create SandboxClaims themselves to claim an instance (~2s from the warm pool).
+type: application
+
+# This is the chart version. Increment on every template/values change.
+version: 0.1.0
+
+# The version of the application being deployed (the DSH image tag).
+appVersion: "v0.4.3"
+
+kubeVersion: ">=1.27.0-0"
+
+# Agent-sandbox CRDs (SandboxTemplate, SandboxWarmPool, SandboxClaim) plus the
+# controller are a Helm dependency, vendored under charts/agent-sandbox/.
+# The condition ties installation to .Values.agent-sandbox.enabled.
+dependencies:
+  - name: agent-sandbox
+    version: "0.1.9"
+    condition: agent-sandbox.enabled
