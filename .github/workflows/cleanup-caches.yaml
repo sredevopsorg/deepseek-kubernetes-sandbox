@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t lines < <(gh api --paginate "repos/${{ github.repository }}/actions/caches" --jq '.actions_caches[] | .id + "\t" + .created_at')
+          mapfile -t lines < <(gh api --paginate "repos/${{ github.repository }}/actions/caches" --jq '.actions_caches[] | (.id | tostring) + "\t" + .created_at')
           deleted=0
           kept=0
           for line in "${lines[@]}"; do
