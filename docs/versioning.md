@@ -89,8 +89,8 @@ Values from [versions.env](../versions.env) at the current identity:
 | DSH commit | `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87` | `DSH_COMMIT`; the main image build fails unless the clone's `HEAD` matches |
 | Repository revision | `r2` | `RELEASE_REVISION` |
 | pnpm | `11.28.5` | `PNPM_VERSION` |
-| Node build image | `docker.io/node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff` | `NODE_BUILD_IMAGE`, digest-pinned (Node 26.15.0, which clears DSH's `>=26.13.1` floor) |
-| Node runtime image | `docker.io/node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818` | `NODE_RUNTIME_IMAGE`, digest-pinned |
+| Node build image | `docker.io/node:26-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4` | `NODE_BUILD_IMAGE`, digest-pinned (Node 26.15.0, which clears DSH's `>=26.13.1` floor) |
+| Node runtime image | `docker.io/node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b` | `NODE_RUNTIME_IMAGE`, digest-pinned |
 | Gateway Python image | `docker.io/python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159` | `GATEWAY_PYTHON_IMAGE`, digest-pinned |
 | agent-sandbox (CRDs) | `v1.0.10` | `AGENT_SANDBOX_VERSION`, used by the examples and CI dry-run |
 | Kubernetes Gateway API | `v1.6.1` | `GATEWAY_API_VERSION`, used by the SSO exposure variant |

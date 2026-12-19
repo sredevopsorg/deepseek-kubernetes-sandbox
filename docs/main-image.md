@@ -61,8 +61,8 @@ docker build \
 | `RELEASE_REVISION` | `RELEASE_REVISION` in [versions.env](../versions.env) | Repository revision suffix (`rN`), recorded in `io.sredevopsorg.release.revision`. The release identity is `DSH_VERSION` plus `-RELEASE_REVISION` when set. See [versioning](versioning.md). |
 | `PNPM_VERSION` | `PNPM_VERSION` in [versions.env](../versions.env) | pnpm version installed from npm with `npm install --global` in both stages. Node.js 25 and later ship no Corepack binary, so the pin is installed directly and records the same version DSH declares in `packageManager`. |
 | `VCS_REF` | `git rev-parse --short HEAD` (via `make image`) | Source revision recorded for traceability. |
-| `NODE_BUILD_IMAGE` | `docker.io/node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff` | Build-stage base image, pinned to the multi-arch index digest. |
-| `NODE_RUNTIME_IMAGE` | `docker.io/node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818` | Runtime-stage base image, pinned to the multi-arch index digest. |
+| `NODE_BUILD_IMAGE` | `docker.io/node:26-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4` | Build-stage base image, pinned to the multi-arch index digest. |
+| `NODE_RUNTIME_IMAGE` | `docker.io/node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b` | Runtime-stage base image, pinned to the multi-arch index digest. |
 
 Base images are pinned by digest because tags are mutable: `node:26-trixie` can be
 re-pointed at a new build at any time. Bumping the tag and its digest is a
