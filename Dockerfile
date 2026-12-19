@@ -12,8 +12,8 @@
 #   VCS_REF               this repository's commit, recorded in OCI labels
 #   NODE_BUILD_IMAGE      node image used to build DSH (pinned by digest)
 #   NODE_RUNTIME_IMAGE    node image used at runtime (pinned by digest)
-ARG NODE_BUILD_IMAGE=docker.io/node:26-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
-ARG NODE_RUNTIME_IMAGE=docker.io/node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+ARG NODE_BUILD_IMAGE=docker.io/node:26-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4
+ARG NODE_RUNTIME_IMAGE=docker.io/node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
 
 # ---------------------------------------------------------------------------
 # Build stage: clone DSH at the pinned ref, build, and package the CLI.
