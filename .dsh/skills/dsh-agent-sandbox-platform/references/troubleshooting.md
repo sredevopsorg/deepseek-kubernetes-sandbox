@@ -54,7 +54,7 @@ events, then compare desired vs observed state. Keep output bounded. Never
 
 | Symptom | Cause / fix |
 | --- | --- |
-| `check-versions: stale version reference in docs: dsh-v...` | A copied release tag in a Markdown file. Refer to the identity in `versions.env`; run `make set-version` only for a real bump. |
+| `check-versions: versions.env: RELEASE_VERSION must be SemVer` | Set the repository version with `make set-release RELEASE_VERSION=X.Y.Z`; build metadata (`+...`) is not a container tag. |
 | `check-versions: hard-coded version outside versions.env` | A tag in `.github/workflows` or the Makefile; move it to `versions.env`. |
 | `check-examples` layout error | Missing `README.md`/`manifests/`, stray YAML at the example root, missing exposure README, non-executable script, or missing `examples/README.md` entry. |
 | Manifest dry-run fails in CI | Invalid YAML or CRD schema; parse locally and run `kubectl apply --dry-run=server` against the pinned CRDs. |

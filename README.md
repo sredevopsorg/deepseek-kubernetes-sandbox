@@ -20,12 +20,15 @@ suspended when idle, and fronted by a small browser-usable gateway.
 
 ## Quick start
 
+Replace `vX.Y.Z` with the release tag for `RELEASE_VERSION` in
+[versions.env](versions.env).
+
 ```bash
 docker run -d --name dsh-web \
   -p 3080:3080 \
   -v dsh-home:/home/node/.dsh \
   -e DEEPSEEK_API_KEY \
-  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2
+  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:vX.Y.Z
 ```
 
 The named volume holds both DSH state and the agent workspace (`workspace/`).
@@ -52,7 +55,7 @@ docker run -d --name dsh-web -p 18081:3080 \
   -e DSH_PUBLIC_URL=http://localhost:18081 \
   -v dsh-home:/home/node/.dsh \
   -e DEEPSEEK_API_KEY \
-  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2
+  ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:vX.Y.Z
 # then open http://localhost:18081/?token=...
 ```
 
@@ -109,19 +112,19 @@ ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway
 
 | Tag | Contents | Meaning |
 | --- | --- | --- |
-| `dsh-v0.3.0-rc.1-r2` | DSH Web, port `3080` | **Current release identity.** Immutable: once published it never moves. |
+| `vX.Y.Z` (`RELEASE_VERSION` in [versions.env](versions.env)) | DSH Web, port `3080` | **Current release.** Immutable: once published it never moves. DSH is an independent source pin. |
 | `main` | DSH Web | Development channel rebuilt when image-definition files change on `main`. Not a release; not for production. |
 
 The example gateway is published under its nested path with the same release
-identity, e.g.
-`ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway:dsh-v0.3.0-rc.1-r2`.
+tag, e.g.
+`ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway:vX.Y.Z`.
 
-Release identities, channels and rollback rules are explained in
+Release versions, channels and rollback rules are explained in
 [docs/versioning.md](docs/versioning.md). Production deployments should pin a
 digest:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2
+docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:vX.Y.Z
 # image: ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox@sha256:<digest>
 ```
 
@@ -132,7 +135,7 @@ make image    # build the main DSH Web image (clones and builds upstream DSH)
 make run      # build it, then run it interactively (needs DEEPSEEK_API_KEY)
 ```
 
-The pins (`DSH_VERSION`, `RELEASE_REVISION`, `PNPM_VERSION`) come from
+The pins (`DSH_VERSION`, `DSH_COMMIT`, `PNPM_VERSION`, `RELEASE_VERSION`) come from
 [versions.env](versions.env) — never hard-code them
 (`make check` verifies). [`build.sh`](build.sh) is a deprecated shim that
 forwards to `make`; use the Makefile targets.
@@ -168,7 +171,7 @@ guide and troubleshooting notes live beside `SKILL.md`.
 | Path | Purpose |
 | --- | --- |
 | [`Dockerfile`](Dockerfile) | Primary artifact: the multi-stage DSH Web image (port `3080`). |
-| [`versions.env`](versions.env) | Single source of truth for the DSH ref, repository revision, pnpm/control-plane versions and image names. |
+| [`versions.env`](versions.env) | Single source of truth for the DSH ref, repository release version, pnpm/control-plane versions and image names. |
 | [`Makefile`](Makefile), [`build.sh`](build.sh) | Canonical local entrypoint; `build.sh` is a deprecated shim. |
 | [`docs/`](docs/README.md) | Repository docs: image contract, example contract, gitflow, versioning, [workflow security](docs/workflow-security.md). |
 | [`examples/`](examples/README.md) | One self-contained implementation per directory. |
@@ -193,18 +196,18 @@ The Makefile is the canonical entrypoint. No cluster is needed for `check`,
 | `make gateway` | Build the example gateway image locally (`dsh-aaas-gateway:dev`). |
 | `make e2e` | Full kind walkthrough of the multi-tenant example (needs a cluster with agent-sandbox). |
 | `make changelog` | Regenerate `CHANGELOG.md` with git-cliff (release only). |
-| `make set-version` | Bump pins in `versions.env`; e.g. `make set-version DSH_VERSION=<ref> RELEASE_REVISION=rN`. |
+| `make set-dsh` | Update the upstream DSH pin (`make set-dsh DSH_VERSION=<ref>`); does not change the repository release version. |
+| `make set-release` | Set the repository SemVer and update manifest image tags (`make set-release RELEASE_VERSION=X.Y.Z`). |
 
 Local setup and the PR workflow: [CONTRIBUTING.md](CONTRIBUTING.md); branches,
 required checks and releases: [docs/gitflow.md](docs/gitflow.md).
 
 ## Versioning and releases
 
-The release identity is the upstream DSH ref plus an optional repository
-revision: `DSH_VERSION` and `RELEASE_REVISION` in [versions.env](versions.env).
-The upstream ref is `dsh-v0.3.0-rc.1` with repository revision `r2`, so the
-current identity is **`dsh-v0.3.0-rc.1-r2`**. Tags are immutable; a broken
-release is fixed by publishing `-r(N+1)`, never by re-tagging.
+The repository has its own SemVer release (`RELEASE_VERSION`, tagged `vX.Y.Z`),
+independent of the upstream `DSH_VERSION` source pin. Release and image tags
+are immutable. A release publishes the image already built for that commit on
+`main`; it is fixed forward with a new patch tag, never by re-tagging.
 
 `CHANGELOG.md` is generated by [git-cliff](https://git-cliff.org) from
 Conventional Commits and is never edited by hand. See
@@ -220,7 +223,8 @@ Conventional Commits and is never edited by hand. See
 - [docs/gitflow.md](docs/gitflow.md) — branches, protected `main`, required checks, release process.
 
 Do not commit secrets; secret-shaped YAML lives in `*.yaml.example` files, and
-version pins change only through `versions.env` / `make set-version`.
+version pins change only through `versions.env` and its `make set-dsh` /
+`make set-release` helpers.
 
 ## License
 

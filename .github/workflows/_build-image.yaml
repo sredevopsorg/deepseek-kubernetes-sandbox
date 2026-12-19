@@ -1,6 +1,7 @@
-# Reusable multi-arch image build: one workflow, called by build-main,
-# build-gateway and release. Builds natively per platform (no QEMU), pushes by
-# digest, then merges the manifest list with SBOM and provenance attestations.
+# Reusable multi-arch image build: one workflow, called by build-main and
+# build-gateway from trusted main pushes. Builds natively per platform (no
+# QEMU), pushes by digest, then merges the manifest list with SBOM and
+# provenance attestations. Releases promote these manifests instead of building.
 name: Reusable multi-arch image build
 
 on:

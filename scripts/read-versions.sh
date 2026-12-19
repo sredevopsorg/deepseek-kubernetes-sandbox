@@ -6,7 +6,7 @@
 #   ./scripts/read-versions.sh --env             # pins as KEY=VALUE, append to $GITHUB_ENV
 #
 # --github-output prints the lowercase keys the reusable build workflows consume:
-#   identity, dsh_version, dsh_commit, pnpm_version, release_revision,
+#   identity, release_version, dsh_version, dsh_commit, pnpm_version,
 #   ghcr_image, gateway_image
 #
 # --env prints every pin from versions.env unchanged (comments dropped) plus the
@@ -17,17 +17,16 @@ cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
 source ./versions.env
 
-identity="$DSH_VERSION"
-[ -z "${RELEASE_REVISION:-}" ] || identity="$DSH_VERSION-$RELEASE_REVISION"
+release_tag="v${RELEASE_VERSION}"
 
 case "${1:-}" in
   --github-output)
     {
-      echo "identity=$identity"
+      echo "identity=$release_tag"
+      echo "release_version=$RELEASE_VERSION"
       echo "dsh_version=$DSH_VERSION"
       echo "dsh_commit=$DSH_COMMIT"
       echo "pnpm_version=$PNPM_VERSION"
-      echo "release_revision=${RELEASE_REVISION:-}"
       echo "ghcr_image=$GHCR_IMAGE"
       echo "gateway_image=$GATEWAY_IMAGE"
     }
@@ -37,7 +36,7 @@ case "${1:-}" in
       case "$line" in ''|'#'*) continue ;; esac
       printf '%s\n' "$line"
     done < versions.env
-    printf 'IDENTITY=%s\n' "$identity"
+    printf 'IDENTITY=%s\n' "$release_tag"
     ;;
   *)
     echo "usage: $0 [--github-output|--env]" >&2

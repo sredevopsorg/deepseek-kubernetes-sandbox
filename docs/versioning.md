@@ -1,176 +1,156 @@
 # Versioning, releases and changelog
 
-[versions.env](../versions.env) is the **single source of truth** for the DSH ref,
-the repository revision, the pnpm version, the control-plane component versions
-and the image names. Nothing else may hard-code a version:
-[scripts/check-versions.sh](../scripts/check-versions.sh) fails when a pin drifts,
-and it also verifies that prose mentions only the current release identity or its
-base DSH tag.
+[versions.env](../versions.env) is the **single source of truth** for the
+upstream DSH pin, the repository release version, the pnpm version, the
+control-plane versions and the image names. Build inputs have no copied defaults
+in Dockerfiles or workflows.
 
-## Release identity
+`scripts/build-args.sh` maps versions.env to Docker build arguments;
+`scripts/read-versions.sh` maps it to workflow values. The Makefile and image
+workflows consume those scripts. `scripts/check-versions.sh` verifies the pins
+that protect the artifact: SemVer, the full DSH commit, digest-pinned base
+images and the deployable manifest references.
+
+## Release version and tag
+
+The repository has its own release version, independent of the upstream DSH
+ref:
 
 ```
-release identity = DSH_VERSION + optional "-" + RELEASE_REVISION
+release tag = v + RELEASE_VERSION
+image tag   = release tag
 ```
 
-| Piece | Meaning |
-| --- | --- |
-| `DSH_VERSION` | The upstream DeepSeek Harness git ref being packaged, e.g. `dsh-v0.3.0-rc.1`. It mirrors upstream's own tag and is not the release identity. |
-| `RELEASE_REVISION` | An optional repository revision at that DSH ref: empty for the first release, `rN` (`N >= 2`) for a repository-only re-release. |
+`RELEASE_VERSION` is `MAJOR.MINOR.PATCH`, optionally followed by a prerelease
+suffix. SemVer build metadata (`+...`) is rejected because it is not a valid
+container tag. The release tag is `vX.Y.Z`; the Docker tag is the same string.
 
-Examples:
+`DSH_VERSION` and `DSH_COMMIT` are source provenance, not the release version.
+Upgrading DSH does not change `RELEASE_VERSION`, and changing the release
+version does not imply a DSH upgrade. Images record both:
 
-- `DSH_VERSION=dsh-v0.3.0-rc.1`, `RELEASE_REVISION=` → identity
-  `dsh-v0.3.0-rc.1` (first release at that upstream ref).
-- `DSH_VERSION=dsh-v0.3.0-rc.1`, `RELEASE_REVISION=r2` → identity
-  `dsh-v0.3.0-rc.1-r2` (a repository-only re-release; no DSH upgrade). This is
-  the current identity.
-- `DSH_VERSION=<ref>`, `RELEASE_REVISION=rN` → identity `<ref>-rN` (for example,
-  documentation, CI or gateway changes on top of an already-released ref). The
-  first re-release is numbered 2: revision 1 is the plain tag.
+- `org.opencontainers.image.version`: the release tag;
+- `io.sredevopsorg.dsh.version`: the upstream DSH ref;
+- `io.sredevopsorg.dsh.commit`: the upstream DSH commit;
+- `org.opencontainers.image.revision`: the repository commit.
 
-A DSH upgrade produces a new base identity (for example the next upstream ref
-with an empty revision); a repository-only change at the same DSH ref increments
-`rN`.
+The current release version is in [versions.env](../versions.env). Historical
+`dsh-v*` tags and images from the previous scheme remain valid history; this
+tree starts the independent scheme at `0.4.0`.
 
 ## Why release identities are immutable
 
 **Container tags are immutable** in this project: re-pushing a tag would silently
-change what an existing deployment runs. A fix therefore publishes a new identity;
-see the rules above.
+change what an existing deployment runs. A fix therefore publishes a new
+version; a broken version is never re-tagged.
 
-The current identity is `dsh-v0.3.0-rc.1-r2`: the upstream ref
-`dsh-v0.3.0-rc.1` with repository revision `r2`, a repository-only re-release
-that adds the per-user advertised URL. A later repository-only change at this
-ref appends the next `-rN`. The identity is stored in
-[versions.env](../versions.env) and consumed everywhere: the Dockerfile labels
-(version and revision), the example manifests, the Makefile and the release
-workflow.
+The tag is a normal annotated Git tag on `main`. There is no release branch.
+The release-preparation commit contains the version bump, the updated manifest
+image references and the new changelog section.
 
-## Channels
+## Channels and commit images
 
 | Channel | Image tag | Meaning |
 | --- | --- | --- |
-| Release | `dsh-v0.3.0-rc.1-r2` | The current immutable release identity. What production should pin (preferably by digest). |
-| `main` | `main` | Development channel, rebuilt when image or gateway sources change on `main`. Never treat it as a release; it exists so `main` can be tested. |
+| Release | `vX.Y.Z` (from `RELEASE_VERSION`) | Immutable release. What production should pin, preferably by digest. |
+| `main` | `main` | Development channel, moved by a trusted build from `main`. Never treat it as a release. |
+| Build source | `sha-<full commit>` | Internal, immutable image for the exact commit. A release promotes this. |
 
 The same channels exist for every published package, including the nested
-example component image.
+example gateway. A release does not publish a floating `latest` tag.
 
-`build-main.yaml` and `build-gateway.yaml` also accept an optional
-`workflow_dispatch` `version` input used only as an additional image tag. Use a
-development-only tag with it, never an existing release identity:
-release identities remain reserved for `release.yaml`.
+## Build once, promote once
 
-## Release images come from the `main` channel
+`build-main.yaml` and `build-gateway.yaml` run on trusted pushes to `main`.
+They publish the mutable `main` tag and the commit tag `sha-<commit>`. The
+commit tag stays addressable after `main` advances, so a release does not
+depend on the `main` tag still pointing at its commit. A rerun checks that
+commit tag first and does not replace an image that already exists.
 
-A release does not rebuild what `main` already built. `release.yaml` looks up the
-`:main` image for the tag's commit, proves from its labels that it was built from
-that same commit and release identity
-(`org.opencontainers.image.revision` and `org.opencontainers.image.version`), and
-then re-tags that manifest list under the release identity. Because the list is
-copied as-is, the release publishes the very SBOM and provenance attestations the
-channel build produced, and the release digest equals the `:main` digest for that
-commit instead of a second image that merely claims the same revision.
+`release.yaml` never builds an image. For a release tag it:
 
-Everything else falls back to a full multi-arch build, so the shortcut can never
-block a release: no channel run for the commit, a failed or cancelled run, a
-mismatched label, or a promotion that does not resolve on both platforms. An
-identity that already exists is never moved — re-running the workflow is a no-op.
+1. verifies that the tag is the SemVer tag for `RELEASE_VERSION` and that its
+   commit is on `main`;
+2. verifies the reviewed `CHANGELOG.md` section exists;
+3. resolves both `sha-<commit>` images and checks their repository-commit and
+   release-tag labels on both platforms; the main image must also carry the
+   expected DSH version and DSH commit;
+4. refuses to continue if a `vX.Y.Z` image tag already points at a different
+   digest;
+5. promotes the existing manifest lists under the release tags and verifies
+   both platforms still resolve with the expected labels.
 
-## Compatibility matrix
+The promoted manifest list is copied as-is, so it carries the SBOM and
+provenance attestations the main build produced. A missing image (build pending,
+failed or cancelled) fails fast without writing a tag; rerun after the channel
+build succeeds. A rerun is idempotent and repairs a partial publication because
+an already-written tag resolves to the same digest.
 
-Values from [versions.env](../versions.env) at the current identity:
+The release workflow does not run tests: the protected PR checks on `main` are
+the change gate, and the verified commit labels prove what the artifact is.
 
-| Component | Pin | Source |
-| --- | --- | --- |
-| Upstream DSH source | `DSH_REPO` | [versions.env](../versions.env) |
-| DSH ref | `dsh-v0.3.0-rc.1` | `DSH_VERSION` |
-| DSH commit | `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87` | `DSH_COMMIT`; the main image build fails unless the clone's `HEAD` matches |
-| Repository revision | `r2` | `RELEASE_REVISION` |
-| pnpm | `11.28.5` | `PNPM_VERSION` |
-| Node build image | `docker.io/node:26-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4` | `NODE_BUILD_IMAGE`, digest-pinned (Node 26.15.0, which clears DSH's `>=26.13.1` floor) |
-| Node runtime image | `docker.io/node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b` | `NODE_RUNTIME_IMAGE`, digest-pinned |
-| Gateway Python image | `docker.io/python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159` | `GATEWAY_PYTHON_IMAGE`, digest-pinned |
-| agent-sandbox (CRDs) | `v1.0.10` | `AGENT_SANDBOX_VERSION`, used by the examples and CI dry-run |
-| Kubernetes Gateway API | `v1.6.1` | `GATEWAY_API_VERSION`, used by the SSO exposure variant |
-| oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916` | `OAUTH2_PROXY_IMAGE`, digest-pinned and used by the SSO exposure variant |
-| Main image | `ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox` | `GHCR_IMAGE` |
-| Gateway image | `ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox/dsh-agents-as-a-service/gateway` | `GATEWAY_IMAGE`, nested below `GHCR_IMAGE` |
-
-Every container base image is referenced as `name:tag@sha256:<index digest>`, not
-by tag alone: `check-versions.sh` rejects a pin without a digest, so a re-pushed
-tag cannot change what we build from. The example gateway's Python dependencies
-are fully hash-pinned in
-[requirements.txt](../examples/dsh-agents-as-a-service/gateway/requirements.txt)
-and
-[requirements-dev.txt](../examples/dsh-agents-as-a-service/gateway/requirements-dev.txt)
-and installed with `pip install --require-hashes`.
-
-Example component images are always nested below the main package:
-`<GHCR_IMAGE>/<example>/<component>`. `check-versions.sh` rejects an unrelated
-top-level package.
-
-## Bumping versions
+## Bumping pins
 
 ```bash
-make set-version DSH_VERSION=dsh-vX.Y.Z RELEASE_REVISION=rN
+make set-dsh DSH_VERSION=dsh-vX.Y.Z   # update the upstream source pin only
+make set-release RELEASE_VERSION=X.Y.Z  # update release version and manifests
 make check
 ```
 
-`set-version` updates [versions.env](../versions.env) through
-[scripts/set-version.sh](../scripts/set-version.sh) and leaves every consuming
-file to derive from it. Never edit the Dockerfile, manifests, Makefile or
-workflows with a literal version.
+`set-dsh` resolves the new upstream tag to a full commit with `git ls-remote`,
+rewrites only `DSH_VERSION` and `DSH_COMMIT` in versions.env, and leaves the
+release version, manifests and docs alone. A DSH upgrade reaches a release when
+that release is prepared.
 
-- New upstream DSH ref: change `DSH_VERSION` and clear `RELEASE_REVISION`.
-  `set-version` resolves the new ref's commit with `git ls-remote` (peeled `^{}`
-  commit first, tag ref as fallback) and rewrites `DSH_COMMIT` in `versions.env`,
-  the Dockerfile ARG default and `.env.sample`; the build then verifies it.
-- Repository-only change at the same DSH ref: keep `DSH_VERSION` and `DSH_COMMIT`,
-  set `RELEASE_REVISION=r(N+1)`.
-- Base images (Node and Python) are bumped by hand: change the tag *and* the
-  `@sha256:` digest in `versions.env` together with the matching `ARG ...=`
-  default in the root `Dockerfile` or the example gateway's `Dockerfile`, then
-  run `make check` and a build. There is deliberately no automated digest
-  refresh, because a silent base-image change is exactly what digest pinning
-  exists to prevent.
+`set-release` writes `RELEASE_VERSION` and updates the image references in the
+manifests that must point at the new immutable tag. It does not tag, publish or
+edit `CHANGELOG.md`. A release-prep commit must change `RELEASE_VERSION` in the
+same commit as the changelog section: the new version makes the build workflows
+publish the commit image whose version label the tag will be promoted from. A
+changelog-only commit after the version bump has no image for its exact commit.
+
+- New upstream DSH ref: use `make set-dsh`, then build/test it on `main` as a
+  normal change; release it later under the next repository version.
+- New repository release: use `make set-release`, generate the changelog, merge
+  the release-prep PR, wait for the commit's images, then tag.
+- Base images (Node and Python) are bumped by hand: change the tag **and** the
+  `@sha256:` digest in versions.env, then run `make check`. The Dockerfiles take
+  these values from the build arguments instead of carrying defaults.
+
+`make set-version` and `RELEASE_REVISION` no longer exist. The old counter is
+not needed because every repository release is a SemVer version.
 
 ## Release checklist
 
 1. `main` is green and `make check`, `make test`, `make lint` pass locally.
-2. `make image` and `make gateway` build; smoke-test the images.
-3. Bump the pins with `make set-version` (commit that change through a PR).
-4. `make release-dry-run` — verifies the identity, prints the image names, checks
-   the tag does not already exist, and previews the generated notes.
-5. Create and push the annotated `dsh-*` release tag (or dispatch
-   `release.yaml` with an existing tag). The workflow validates that the tag
-   matches [versions.env](../versions.env) and that the upstream ref still
-   resolves to `DSH_COMMIT` before building anything.
-6. The workflow publishes multi-arch images for the main image and the example
-   components (the identity tag), creates the GitHub Release from
-   the git-cliff notes, and pushes a `chore/changelog-<identity>` branch that
-   refreshes `CHANGELOG.md`. Publishing reuses the `main` channel's image for
-   that commit ([above](#release-images-come-from-the-main-channel)) and only
-   builds when that proof fails. The publish log shows each manifest and digest.
-7. Merge the changelog PR — the workflow opens it only when the repository
-   allows GitHub Actions to create pull requests; otherwise the run carries a
-   warning annotation naming the pushed branch, so open the PR by hand. Verify:
-   `docker buildx imagetools inspect <image>:<identity>` shows both platforms;
-   the GitHub Release references the tag, and the workflow log shows the digest.
-8. Announce the identity and the digest; deployments pin the digest.
+2. Open the release-prep PR: run `make set-release RELEASE_VERSION=X.Y.Z` and
+   regenerate the new changelog section with git-cliff (`make changelog` or
+   `git-cliff --tag vX.Y.Z --output CHANGELOG.md`). Review both in the PR.
+3. Merge it. Wait for the `build-main.yaml` and `build-gateway.yaml` runs for
+   that exact commit to succeed.
+4. Run `make release-dry-run` locally and review it.
+5. Create and push the annotated `vX.Y.Z` tag at the release-prep commit (or
+   dispatch `release.yaml` with the existing tag). The workflow validates the
+   tag and changelog, promotes both images, and creates the GitHub Release from
+   the committed changelog section.
+6. Verify with `docker buildx imagetools inspect` that both platforms resolve
+   under the release tag and note the digest. Announce the tag and digest;
+   deployments pin the digest.
+
+No follow-up changelog PR is opened. If the image build is still running when
+the tag is pushed, the release fails and can be re-dispatched after the build
+finishes.
 
 ## Rollback
 
-Tags and release identities are **immutable**, so a bad release is never re-tagged
+Tags and release images are **immutable**, so a bad release is never re-tagged
 or deleted. Fix forward:
 
-1. Fix the problem on a `hotfix/<slug>` branch (see [gitflow](gitflow.md)).
-2. Publish a new identity with the next revision, `-r(N+1)`, at the same
-   `DSH_VERSION`.
+1. Merge the fix on `main` through a normal PR.
+2. Prepare the next patch release and push its new `vX.Y.Z` tag.
 3. Point deployments at the new digest; keep the broken tag for audit history.
 
-Emergency rollback to the previous release is also a re-deploy of a **previous
+Emergency rollback to the previous release is a redeploy of a **previous
 digest**, not a re-tag.
 
 ## Changelog
@@ -182,22 +162,22 @@ Conventional Commits, configured in [cliff.toml](../cliff.toml):
 make changelog   # regenerate CHANGELOG.md locally
 ```
 
-- Do not edit `CHANGELOG.md` by hand; the release workflow regenerates it and opens a PR to refresh it on `main`.
-- Commit messages and PR titles must be Conventional Commits so they are grouped
-  correctly (Added / Fixed / Changed / Documentation / Build / CI / Tests /
-  Maintenance).
-- The changelog groups commits since the previous `dsh-*` tag; release notes use
-  the same rendering.
-- The changelog is excluded from the version-token check because it records
-  historical identities on purpose.
+- Do not edit `CHANGELOG.md` by hand. Generate and review its new section in the
+  release-prep PR before the tag exists.
+- The release workflow extracts the section for the tag and uses it as the
+  GitHub Release body; it does not regenerate or edit the file.
+- Commit messages and PR titles must be Conventional Commits so entries are
+  grouped correctly.
+- The changelog records historical versions on purpose and is excluded from
+  version checks.
 
 ## Digest pinning
 
 Supply-chain inputs are pinned to immutable content, not to mutable tags:
 
 - **Build inputs**: every container base image is referenced by multi-arch index
-  digest in [versions.env](../versions.env), and the example gateway's Python
-  dependencies are hash-pinned (`--require-hashes`).
+  digest in versions.env, and the example gateway's Python dependencies are
+  hash-pinned (`--require-hashes`).
 - **Upstream source**: the Dockerfile clones `DSH_VERSION` and fails unless the
   clone's `HEAD` equals `DSH_COMMIT`, so a moved upstream tag cannot change what
   a rebuild packages.
@@ -206,11 +186,11 @@ Release identities are immutable in theory; deployments should still pin the
 _resolved_ digest for reproducibility and supply-chain safety:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:dsh-v0.3.0-rc.1-r2
+docker buildx imagetools inspect ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox:vX.Y.Z
 # then, in the deployment:
 #   image: ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox@sha256:<digest>
 ```
 
-The example manifests use the identity tag so they stay readable and upgrade with
-`versions.env`; production overlays should pin the digest. Release images carry
-SBOM and provenance attestations (see [SECURITY.md](../SECURITY.md)).
+The example manifests use the release tag so they stay readable and upgrade
+with versions.env; production overlays should pin the digest. Release images
+carry SBOM and provenance attestations (see [SECURITY.md](../SECURITY.md)).

@@ -1,24 +1,17 @@
 # Development channel for the example gateway image: a merge that touches the
 # gateway publishes ghcr.io/<owner>/<repo>/dsh-agents-as-a-service/gateway:main.
 #
-# The optional workflow_dispatch input `version` is used only as an additional
-# image tag for a manual run; it is never interpolated into a run script.
+# Every image is built once from a trusted push to main and tagged both
+# :main and :sha-<commit>; releases promote the commit tag.
 name: Build gateway image
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: The version of the gateway image to build
-        required: false
-        default: main
-        type: string
-
   push:
     branches: [main]
     paths:
       - examples/dsh-agents-as-a-service/gateway/**
       - versions.env
+      - scripts/build-args.sh
       - .github/workflows/build-gateway.yaml
       - .github/workflows/_build-image.yaml
 
@@ -38,19 +31,75 @@ jobs:
     outputs:
       identity: ${{ steps.meta.outputs.identity }}
       gateway_image: ${{ steps.meta.outputs.gateway_image }}
+      build: ${{ steps.decision.outputs.build }}
+      build_args: ${{ steps.args.outputs.build_args }}
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Read versions.env
         id: meta
         shell: bash
         run: ./scripts/read-versions.sh --github-output >> "$GITHUB_OUTPUT"
+      - name: Decide whether the image changed
+        id: scope
+        shell: bash
+        env:
+          BASE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: echo "build=$(./scripts/image-inputs-changed.sh gateway "$BASE" "$HEAD")" >> "$GITHUB_OUTPUT"
+      - name: Check for an already-published commit image
+        id: published
+        if: steps.scope.outputs.build == 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.meta.outputs.gateway_image }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! digest="$(./scripts/image-labels.py "$IMAGE:sha-$COMMIT" --digest --missing-ok)"; then
+            echo "::error::could not check for $IMAGE:sha-$COMMIT; refusing to risk replacing it" >&2
+            exit 1
+          fi
+          if [ -n "$digest" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "already published: $IMAGE:sha-$COMMIT -> $digest"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Decide whether to build
+        id: decision
+        shell: bash
+        env:
+          CHANGED: ${{ steps.scope.outputs.build }}
+          EXISTS: ${{ steps.published.outputs.exists }}
+        run: |
+          build=false
+          if [ "$CHANGED" = true ] && [ "$EXISTS" != true ]; then
+            build=true
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      - name: Assemble build arguments
+        id: args
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo 'build_args<<EOF'
+            ./scripts/build-args.sh gateway
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and push gateway image
     needs: meta
+    if: needs.meta.outputs.build == 'true'
     uses: ./.github/workflows/_build-image.yaml
     permissions:
       contents: read
@@ -62,6 +111,7 @@ jobs:
       version: ${{ needs.meta.outputs.identity }}
       context: examples/dsh-agents-as-a-service/gateway
       dockerfile: Dockerfile
+      build-args: ${{ needs.meta.outputs.build_args }}
       tags: |
         ${{ needs.meta.outputs.gateway_image }}:main
-        ${{ github.event_name == 'workflow_dispatch' && format('{0}:{1}', needs.meta.outputs.gateway_image, inputs.version) || '' }}
+        ${{ needs.meta.outputs.gateway_image }}:sha-${{ github.sha }}

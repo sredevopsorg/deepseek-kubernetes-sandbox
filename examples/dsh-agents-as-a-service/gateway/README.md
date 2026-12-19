@@ -21,11 +21,12 @@ It does four things:
    header an authenticating reverse proxy (for example oauth2-proxy) forwards,
    auto-provisions that user, and exposes `POST /recreate` for a clean restart.
 
-The DSH version pin lives in [`versions.env`](../../../versions.env)
-(`DSH_VERSION` plus the optional repository `RELEASE_REVISION`); the example
-manifests and published images use the release identity built from it (currently
-`dsh-v0.3.0-rc.1-r2`). DSH binds `:3080`, gates the UI and `/api` behind a
-`dsh-auth-*` cookie and requires a WebSocket at `/api/remote.mux`.
+The DSH source pin and the repository release version live in
+[`versions.env`](../../../versions.env) (`DSH_VERSION`/`DSH_COMMIT` and
+`RELEASE_VERSION`). The example manifests and published images use the release
+tag `v<RELEASE_VERSION>` from that file. DSH binds `:3080`, gates the UI and
+`/api` behind a `dsh-auth-*` cookie and requires a WebSocket at
+`/api/remote.mux`.
 
 ## Flow
 
@@ -322,13 +323,13 @@ Container image, from the repository root:
 make gateway    # builds dsh-aaas-gateway:dev from this directory
 ```
 
-The equivalent direct build is
-`docker build -t dsh-aaas-gateway:dev examples/dsh-agents-as-a-service/gateway`.
+From the repository root, the equivalent direct build is
+`docker build $(./scripts/build-args.sh gateway | sed 's/^/--build-arg /') -t dsh-aaas-gateway:dev examples/dsh-agents-as-a-service/gateway`.
 For kind, retag it to the image reference in
 `examples/dsh-agents-as-a-service/manifests/base/50-gateway.yaml` and `kind load` it.
 Published images are nested below the main image as
-`<GHCR_IMAGE>/dsh-agents-as-a-service/gateway:<identity>`, where the identity
-comes from [`versions.env`](../../../versions.env) — see
+`<GHCR_IMAGE>/dsh-agents-as-a-service/gateway:v<RELEASE_VERSION>`, where the
+release version comes from [`versions.env`](../../../versions.env) — see
 [`docs/versioning.md`](../../../docs/versioning.md).
 
 The image runs as UID `10000`, sets `PYTHONDONTWRITEBYTECODE=1` and

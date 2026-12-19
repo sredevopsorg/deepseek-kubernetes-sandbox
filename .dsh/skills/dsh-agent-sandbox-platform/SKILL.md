@@ -25,8 +25,8 @@ load `kubernetes-kubectl-operations`; for profile MCP rows load
 ## 0. Facts before action
 
 1. Read `AGENTS.md`, `versions.env`, the example README/architecture. The
-   control-plane pin is `AGENT_SANDBOX_VERSION`; release identity is
-   `DSH_VERSION` + `RELEASE_REVISION`.
+   control-plane pin is `AGENT_SANDBOX_VERSION`; the repository release tag is
+   `v` + `RELEASE_VERSION` and the DSH source pin is `DSH_VERSION`/`DSH_COMMIT`.
 2. Establish context, user and namespace; never assume `dsh-demo`.
 3. Run `scripts/platform-preflight.sh --namespace <ns>` (read-only).
 4. If `mcp__*__create_sandbox`-style tools are absent, use `kubectl`; do not
@@ -130,10 +130,11 @@ Read `docs/examples.md` and the testing table in `AGENTS.md` before editing.
   alternatives, never a stack.
 - **New example:** follow `docs/examples.md`, add the index entry, keep scripts
   executable/idempotent/self-cleaning, run `make check`.
-- **Version bump:** use `make set-version`; for agent-sandbox update
-  `AGENT_SANDBOX_MANIFEST_SHA256` together with `AGENT_SANDBOX_VERSION`. Never
-  edit pins by hand; run `make check` and the e2e on a cluster. Never mix a
-  bump with an unrelated feature.
+- **Version bump:** use `make set-dsh` for the DSH source pin and
+  `make set-release` for a repository release; for agent-sandbox update
+  `AGENT_SANDBOX_MANIFEST_SHA256` together with `AGENT_SANDBOX_VERSION`. Run
+  `make check` and the e2e on a cluster. Never mix a bump with an unrelated
+  feature.
 - **MCP integration:** build at the cluster tag, least-privilege SA, ClusterIP +
   auth proxy, raised DSH timeout, no repo secrets.
 - **Optional hardening:** gVisor, `nodeSelector`, NetworkPolicy, gateway egress,

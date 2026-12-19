@@ -15,8 +15,8 @@ before changing anything; it encodes the conventions the CI enforces.
 - **Every implementation is a self-contained example** under examples/<name>/.
   The multi-tenant platform lives in exactly one directory; do not split it into
   parallel examples.
-- **versions.env is the single source of truth** for the DSH ref, pnpm, the
-  control-plane versions and the image names.
+- **versions.env is the single source of truth** for the DSH ref, the repository
+  release version, pnpm, the control-plane versions and the image names.
 - **Docs describe the shipped behavior**, not intentions. If you change a
   manifest, port, env var or workflow, update the docs in the same change.
 - **CHANGELOG.md is generated** by git-cliff from Conventional Commits. Never
@@ -27,7 +27,7 @@ before changing anything; it encodes the conventions the CI enforces.
 1. Keep the Dockerfile working for both linux/amd64 and linux/arm64; it must
    stay the first-class artifact.
 2. Never hard-code a version, image tag or registry path. Edit versions.env and
-   run make set-version when bumping.
+   use make set-dsh or make set-release when bumping.
 3. Never commit a real secret or usable credential. Secret-shaped YAML lives in
    *.yaml.example files; keys are documented in .env.sample only.
 4. Every manifest under examples/*/manifests/ must parse and pass a server-side
@@ -54,9 +54,9 @@ before changing anything; it encodes the conventions the CI enforces.
 | examples/ | One implementation per directory (contract in docs/examples.md) |
 | examples/dsh-agents-as-a-service/ | The multi-tenant platform example (manifests, gateway, docs, scripts) |
 | examples/minimal-single-tenant/ | The just-one-DSH-Web quickstart |
-| scripts/ | check-versions.sh, check-examples.sh, check-manifests.py, set-version.sh, read-versions.sh (the one place a workflow reads versions.env), image-labels.py (reads a published tag's OCI labels from the registry) |
+| scripts/ | check-versions.sh, check-examples.sh, check-manifests.py, build-args.sh (versions.env -> Docker args), read-versions.sh, set-dsh-version.sh, set-release-version.sh, release/promotion helpers, image-labels.py (reads a published tag's OCI labels from the registry) |
 | .dsh/skills/ | Project-local DSH skills (auto-discovered); dsh-agent-sandbox-platform covers platform operation, MCP limits and extension recipes |
-| .github/workflows/ | ci.yaml (lint, dependency-review), ci-python.yaml, ci-manifests.yaml, ci-image.yaml (amd64 build + smoke test on Dockerfile/versions.env changes), reusable _build-image.yaml, build-*, release.yaml, e2e-kind.yaml, pr-title.yaml, codeql.yml |
+| .github/workflows/ | ci.yaml (lint, dependency-review), ci-python.yaml, ci-manifests.yaml, ci-image.yaml (amd64 build + smoke test with read-only cache), reusable _build-image.yaml, build-* (main commits, publish main and sha tags), release.yaml (promote only), e2e-kind.yaml, pr-title.yaml, codeql.yml |
 
 ## Commands
 
@@ -68,7 +68,8 @@ before changing anything; it encodes the conventions the CI enforces.
     make e2e          # full kind walkthrough; needs a cluster with agent-sandbox
     make changelog    # regenerate CHANGELOG.md with git-cliff (release only)
     make release-dry-run
-    make set-version DSH_VERSION=dsh-vX.Y.Z RELEASE_REVISION=rN
+    make set-dsh DSH_VERSION=dsh-vX.Y.Z
+    make set-release RELEASE_VERSION=X.Y.Z
 
 No cluster is needed for check, test, lint, gateway or image. Only make e2e
 needs kind plus the agent-sandbox CRDs (see the example README).
@@ -88,19 +89,21 @@ needs kind plus the agent-sandbox CRDs (see the example README).
 
 ## Versioning and releases
 
-- Release identity = DSH_VERSION plus an optional -rN repository revision.
-  The current identity is dsh-v0.3.0-rc.1-r2: upstream ref dsh-v0.3.0-rc.1 with
-  repository revision r2 (a repository-only re-release). A repository-only
-  change at the same ref publishes a new -rN.
-- Channels: release tags are immutable; main is the development channel for
-  both image packages.
-- A broken release is fixed by publishing -r(N+1), never by re-tagging.
-- The full procedure, compatibility table and rollback rules are in
-  docs/versioning.md.
+- Releases are repository SemVer tags, vX.Y.Z, independent of the upstream
+  DSH_VERSION. DSH_VERSION and DSH_COMMIT are source provenance.
+- Channels: version tags are immutable; main is the development channel for
+  both image packages; sha-<commit> is the internal source image a release
+  promotes.
+- Releases never build: they promote the exact images already built for the
+  tag's commit on main. A missing image fails the release.
+- A broken release is fixed by publishing a new patch version, never by
+  re-tagging. Release versions and the changelog are prepared before the tag.
+- The full procedure and rollback rules are in docs/versioning.md.
 
 ## Branch and PR conventions
 
-- Trunk-based with release branches, documented in docs/gitflow.md.
+- Trunk-based only, documented in docs/gitflow.md. There are no release or
+  hotfix branches; fixes merge to main and produce a new patch release.
 - Branch names: feat/, fix/, docs/, chore/, refactor/, test/.
 - Conventional Commit subjects and PR titles (feat(scope): ..., fix(scope): ...).
 - PRs are squash-merged; main stays linear and protected.
