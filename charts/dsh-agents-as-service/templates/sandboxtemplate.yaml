@@ -1,0 +1,107 @@
+{{- if .Values.sandboxTemplate.enabled -}}
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: {{ .Values.sandboxTemplate.name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "dsh-agents-as-service.labels" . | nindent 4 }}
+spec:
+  envVarsInjectionPolicy: Disallowed
+  volumeClaimTemplatesPolicy: Disallowed
+  service: true
+  networkPolicyManagement: Unmanaged
+  podTemplate:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: "OnFailure"
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+          - name: single-request-reopen
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: dsh-web
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          ports:
+            - name: web
+              containerPort: 3080
+          envFrom:
+            - secretRef:
+                name: dsh-provider-keys
+            - secretRef:
+                name: dsh-provider-keys-extra
+                optional: true
+          env:
+            - name: DSH_PUBLIC_URL
+              value: ""
+            - name: DSH_TRUSTED_HOSTS
+              value: {{ .Values.dsh.trustedHosts | quote }}
+            - name: DSH_PERMISSION_MODE
+              value: {{ .Values.dsh.permissionMode | quote }}
+            - name: DSH_PUBLIC_SCHEME
+              value: {{ .Values.dsh.publicScheme | quote }}
+            - name: DSH_PUBLIC_HOST
+              value: {{ .Values.dsh.publicHost | quote }}
+            - name: DSH_USER
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels[''sandbox.users.io/dsh-user'']
+          startupProbe:
+            httpGet:
+              path: /favicon.svg
+              port: 3080
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /favicon.svg
+              port: 3080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /favicon.svg
+              port: 3080
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: {{ .Values.resources.requests.cpu | quote }}
+              memory: {{ .Values.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.resources.limits.cpu | quote }}
+              memory: {{ .Values.resources.limits.memory | quote }}
+          volumeMounts:
+            - name: dsh-home
+              mountPath: /home/node/.dsh
+            - name: dsh-home
+              mountPath: /home/node/.dsh/workspace
+              subPath: workspace
+      volumeClaimTemplates:
+        - metadata:
+            name: dsh-home
+          spec:
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: {{ .Values.storage.size | quote }}
+            {{- if .Values.storage.storageClassName }}
+            storageClassName: {{ .Values.storage.storageClassName | quote }}
+            {{- end }}
+{{- end -}}

@@ -1,0 +1,78 @@
+# Default values for dsh-agents-as-service.
+# This is a YAML-formatted file. Every key is documented with a comment that
+# starts with the key name (grep-friendly). Strings are quoted.
+
+# nameOverride: override the chart name.
+nameOverride: ""
+
+# agent-sandbox: whether to install the agent-sandbox CRDs as a subchart.
+# Set to false when the CRDs are already installed on the cluster.
+agent-sandbox:
+  enabled: true
+  # agent-sandbox.image.tag: controller image tag (required by the subchart).
+  # Matches AGENT_SANDBOX_VERSION in versions.env.
+  image:
+    tag: "v1.0.10"
+
+# image: the DSH Web container image (multi-arch amd64 + arm64).
+# Keep in sync with versions.env / the dsh-agents-as-a-service example.
+image:
+  # image.repository: OCI registry and image name (no tag).
+  repository: "ghcr.io/sredevopsorg/deepseek-kubernetes-sandbox"
+  # image.tag: pinned DSH image tag (never latest/canary for reproducible rollouts).
+  tag: "v0.4.3"
+  # image.pullPolicy: IfNotPresent lets a locally built/loaded image be reused.
+  pullPolicy: "IfNotPresent"
+
+# warmPool: the SandboxWarmPool of pre-warmed DSH Web spares.
+warmPool:
+  # warmPool.enabled: whether to create the SandboxWarmPool.
+  enabled: true
+  # warmPool.name: name of the SandboxWarmPool resource.
+  name: "dsh-pool"
+  # warmPool.replicas: number of pre-warmed spares (image pulled, PVC bound,
+  # DSH booted before any user exists so signup is ~2s).
+  replicas: 2
+
+# sandboxTemplate: the SandboxTemplate (DSH Web blueprint).
+sandboxTemplate:
+  # sandboxTemplate.enabled: whether to create the SandboxTemplate.
+  enabled: true
+  # sandboxTemplate.name: name of the SandboxTemplate resource.
+  name: "dsh-web"
+
+# dsh: DSH Web runtime environment.
+dsh:
+  # dsh.publicScheme: scheme DSH advertises for its public URL.
+  # "https" when TLS terminates in front of the gateway; "http" for plain HTTP.
+  publicScheme: "https"
+  # dsh.trustedHosts: public host(s) DSH must trust (Host/Origin fence).
+  # The exposure overlay sets this; empty is right for port-forward/localhost.
+  trustedHosts: ""
+  # dsh.publicHost: public host DSH composes its per-user URL from.
+  # Empty => DSH advertises its bind origin (pod IP).
+  publicHost: ""
+  # dsh.permissionMode: DSH inner file-sandbox mode.
+  # danger-full-access is the fallback for hosts where DSH own command
+  # sandbox (bubblewrap/Landlock) has no usable backend. The pod boundary
+  # (one pod per user, non-root, dropped capabilities, RuntimeDefault seccomp,
+  # own PVC) is the isolation boundary in this PoC.
+  permissionMode: "danger-full-access"
+
+# resources: container requests/limits for the DSH Web container.
+resources:
+  # resources.requests: CPU/memory requests.
+  requests:
+    cpu: "250m"
+    memory: "512Mi"
+  # resources.limits: CPU/memory limits.
+  limits:
+    cpu: "1"
+    memory: "1Gi"
+
+# storage: the per-sandbox PVC (volumeClaimTemplate) settings.
+storage:
+  # storage.size: PVC storage request (ReadWriteOnce).
+  size: "5Gi"
+  # storage.storageClassName: StorageClass to use (empty => cluster default).
+  storageClassName: ""

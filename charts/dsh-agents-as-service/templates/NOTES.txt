@@ -1,0 +1,73 @@
+Welcome to dsh-agents-as-service!
+
+This chart installs the resource layer of the DeepSeek Harness Web "agents as a
+service" platform:
+
+  * Namespace {{ .Release.Namespace }}
+  * SandboxTemplate {{ .Values.sandboxTemplate.name }} (the DSH Web blueprint)
+  * SandboxWarmPool {{ .Values.warmPool.name }} ({{ .Values.warmPool.replicas }} pre-warmed spares)
+
+DSH Web serves on port 3080 inside each sandbox pod. The warm pool pre-pays the
+image pull, PVC provisioning and DSH boot so a user can claim an instance in
+~2 seconds.
+
+Prerequisites
+-------------
+The agent-sandbox CRDs (SandboxTemplate, SandboxWarmPool, SandboxClaim) must be
+installed on the cluster. This chart installs them as a dependency when
+agent-sandbox.enabled is true (the default).
+
+Before installing, create the shared provider-key Secret in the namespace (the
+template references it as required and it is never shipped by this chart):
+
+  kubectl -n {{ .Release.Namespace }} create secret generic dsh-provider-keys \
+    --from-literal=DEEPSEEK_API_KEY="sk-..." \
+    --dry-run=client -o yaml | kubectl apply -f -
+
+Optional extra providers (OpenRouter, Gemini, NVIDIA, OpenAI, Anthropic, ...)
+go in a second Secret referenced as optional:
+
+  kubectl -n {{ .Release.Namespace }} create secret generic dsh-provider-keys-extra \
+    --from-literal=OPENROUTER_API_KEY="sk-or-..." \
+    --dry-run=client -o yaml | kubectl apply -f -
+
+Next steps
+----------
+1. Wait for the warm-pool spares to become Ready:
+
+     kubectl -n {{ .Release.Namespace }} get sandboxes -l agents.x-k8s.io/warm-pool-sandbox -w
+
+2. Create a claim for a user (this adopts a warm spare, ~2s):
+
+     cat <<EOF | kubectl apply -f -
+     apiVersion: extensions.agents.x-k8s.io/v1beta1
+     kind: SandboxClaim
+     metadata:
+       name: dsh-alice
+       namespace: {{ .Release.Namespace }}
+     spec:
+       warmPoolRef:
+         name: {{ .Values.warmPool.name }}
+       additionalPodMetadata:
+         labels:
+           sandbox.users.io/dsh-user: alice
+     EOF
+
+3. Wait for the claim to be Ready, then find the sandbox and its launch token:
+
+     kubectl -n {{ .Release.Namespace }} wait sandboxclaim dsh-alice --for=condition=Ready --timeout=60s
+     SB=$(kubectl -n {{ .Release.Namespace }} get sandboxclaim dsh-alice -o jsonpath='{.status.sandbox.name}')
+     kubectl -n {{ .Release.Namespace }} logs "$SB" | grep -m1 '?token='
+
+4. Port-forward to DSH Web and open the token URL:
+
+     kubectl -n {{ .Release.Namespace }} port-forward "pod/$SB" 18081:3080
+     # open http://localhost:18081/?token=... (from the log line)
+
+The launch token gates DSH Web on first contact; never share it. The gateway
+component (not included in this PoC chart) handles the token handshake
+server-side and exposes DSH to browsers at /u/<user>/.
+
+Cleanup: delete the claim to cascade-delete the sandbox and its PVC:
+
+  kubectl -n {{ .Release.Namespace }} delete sandboxclaim dsh-alice
