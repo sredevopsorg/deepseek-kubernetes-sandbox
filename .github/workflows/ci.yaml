@@ -66,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/check-versions.sh
+          ./scripts/check-release-prep.sh
           ./scripts/check-examples.sh
       - name: Shellcheck
         run: shellcheck -x build.sh scripts/*.sh examples/*/scripts/*.sh .dsh/skills/*/scripts/*.sh

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Verify that a release tag is the SemVer tag for versions.env and that its
-# commit is on main. It says nothing about image availability; that is checked
-# separately before anything is promoted.
+# Verify that a release tag is the SemVer tag for versions.env, that its commit
+# is on main and that the commit introduced RELEASE_VERSION (the release-prep
+# commit whose image was built). It says nothing about image availability; that
+# is checked separately before anything is promoted.
 #
 #   scripts/validate-release-tag.sh <vX.Y.Z[-prerelease]>
 set -euo pipefail
@@ -38,6 +39,21 @@ if ! git rev-parse -q --verify refs/remotes/origin/main >/dev/null; then
 fi
 if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
   echo "validate-release-tag: tag commit $commit is not on main" >&2
+  exit 1
+fi
+
+# The image build workflows path-filter on build inputs (including versions.env),
+# so only the release-prep commit that introduces RELEASE_VERSION has a
+# sha-<commit> image to promote. Reject a tag on a later commit such as a
+# changelog-only follow-up.
+prev_release=""
+if parent="$(git rev-parse -q --verify "$commit^" 2>/dev/null)"; then
+  if parent_env="$(git show "$parent:versions.env" 2>/dev/null)"; then
+    prev_release="$(printf '%s\n' "$parent_env" | sed -n 's/^RELEASE_VERSION=//p')"
+  fi
+fi
+if [ "$prev_release" = "$RELEASE_VERSION" ]; then
+  echo "validate-release-tag: tag commit $commit does not change RELEASE_VERSION; tag the release-prep commit that introduced $expected" >&2
   exit 1
 fi
 

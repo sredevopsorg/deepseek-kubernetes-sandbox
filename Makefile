@@ -57,6 +57,7 @@ lint: ## Lint Python, shell, YAML and Dockerfiles (skips missing tools locally)
 
 check: ## Verify version pins, example layout and manifest YAML
 	./scripts/check-versions.sh
+	./scripts/check-release-prep.sh
 	./scripts/check-examples.sh
 	$(PYTHON) scripts/check-manifests.py
 
