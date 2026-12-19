@@ -9,7 +9,7 @@ Upstreams read for this proposal:
 | [`agent-substrate/substrate`](https://github.com/agent-substrate/substrate) | `main` `c56d0674`, latest release `v1.0.1` | The runtime evaluated in [Substrate evaluation](../examples/dsh-agents-as-a-service/docs/substrate-evaluation.md). |
 | [`kagent-dev/kagent`](https://github.com/kagent-dev/kagent) | `main` `68b2d19`, latest release `v1.0.1` | The Kubernetes agent control plane. |
 | [`kagent-dev/substrate`](https://github.com/kagent-dev/substrate) | `v1.1.0-alpha1` | The Substrate line kagent v1 is built on — a **different** Substrate from the one above. |
-| [`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness) | `dsh-v0.3.0-rc.1-r2` | The image this repository publishes. |
+| [`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness) | `dsh-v0.3.0-rc.1` | The upstream packaged by this repository (the historical image tag used for the evaluation below was `dsh-v0.3.0-rc.1-r2`). |
 
 The published image was also exercised locally (Docker, `dsh-v0.3.0-rc.1-r2`,
 index digest `sha256:9f2c8b6f20246731617e60c8da451bd08a59d4c5245974449a47494a20cb22d4`)
@@ -536,7 +536,8 @@ One block per upstream, never a literal in a manifest:
 
 `scripts/check-versions.sh` must learn the new names (or reject them—today it
 would flag unused or stale pins); the release workflow must print the image
-digest so `DSH_IMAGE_DIGEST` can be updated by `make set-version`.
+digest so `DSH_IMAGE_DIGEST` can be updated when preparing a release with
+`make set-release`.
 
 ### 6.2 CI
 

@@ -8,7 +8,8 @@ implementation is a self-contained example under `examples/<name>/`, and
 ## Invariants
 
 - Never hard-code a version, image tag, or registry path; edit `versions.env`.
-  For the DSH release identity use `make set-version`, never ad-hoc `sed`.
+  Use `make set-dsh` for the upstream DSH pin and `make set-release` for a
+  repository release, never ad-hoc `sed`.
 - Never commit a secret. Secret-shaped manifests are `*.yaml.example` with
   placeholders; keys are documented only in `.env.sample`.
 - Manifests are numbered `NN-*.yaml`: plain files under `manifests/` (apply `-f`)
@@ -103,9 +104,11 @@ the layout. Publish component images under
 
 ### Bump a version
 
-- **DSH release identity:** `make set-version DSH_VERSION=<ref>
-  [RELEASE_REVISION=rN]`, then `make check`, then build and smoke-test the image.
-  Tags are immutable; fix a bad release with `-r(N+1)`.
+- **DSH source pin:** `make set-dsh DSH_VERSION=<ref>`, then `make check`.
+  This does not change the repository release version. A release is prepared
+  with `make set-release RELEASE_VERSION=X.Y.Z` and a reviewed changelog
+  section; its tag promotes the images already built for that main commit.
+  Tags are immutable; fix a bad release with a new patch version.
 - **agent-sandbox:** edit `AGENT_SANDBOX_VERSION` in `versions.env` and update
   `AGENT_SANDBOX_MANIFEST_SHA256` at the same time (CI fails the digest check
   otherwise); a Gateway API bump likewise updates
@@ -129,8 +132,8 @@ Update the doc whose behavior changed in the same commit: root README for the
 front door, `docs/` for repository-wide contracts, the example README for that
 walkthrough, the gateway README for API/config/auth. Skill docs live in
 `.dsh/skills/`; keep `SKILL.md` under ~8 KB and put depth in `references/`.
-`scripts/check-versions.sh` scans every `*.md` for stale `dsh-v…` tokens, so
-refer to "the release identity in `versions.env`" rather than copying a tag.
+Documentation refers to the release tag through `versions.env` rather than
+copying a moving value; manifests carry the tag because they deploy it.
 
 ## Verification and review
 
@@ -142,7 +145,7 @@ Before reporting, review:
 
 - [ ] Diff is scoped; no generated files or unrelated changes.
 - [ ] Docs and examples match the new behavior.
-- [ ] Pins come only from `versions.env`; no stale version tokens.
+- [ ] Pins come only from `versions.env`; no copied defaults or stale manifest tags.
 - [ ] No secrets or usable credentials; secret-shaped files are `.example`.
 - [ ] Manifests parse; exposure variants remain mutually exclusive.
 - [ ] Gateway tests and public contract unchanged or intentionally updated.

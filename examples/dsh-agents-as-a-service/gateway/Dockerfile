@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 #
 # Example gateway image: the tenant-facing proxy in front of DSH sandboxes.
-# The base image is digest-pinned in versions.env (GATEWAY_PYTHON_IMAGE) and
-# scripts/check-versions.sh verifies the ARG default below.
+# The base image is digest-pinned in versions.env (GATEWAY_PYTHON_IMAGE); the
+# build entrypoints supply it through scripts/build-args.sh.
 #
 # Two stages on that base:
 #   build    installs the fully hash-pinned runtime dependencies into /venv as
@@ -10,7 +10,7 @@
 #            contains no root-owned files.
 #   runtime  copies /venv and the app, runs as UID 10000 with HOME=/tmp and no
 #            writable location of its own: usable with readOnlyRootFilesystem.
-ARG GATEWAY_PYTHON_IMAGE=docker.io/python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159
+ARG GATEWAY_PYTHON_IMAGE
 
 # ---------------------------------------------------------------------------
 # Build stage: hash-pinned virtualenv owned by the runtime identity.

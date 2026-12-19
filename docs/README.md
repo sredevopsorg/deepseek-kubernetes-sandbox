@@ -14,8 +14,8 @@ gets a DSH Web container running before anything else.
 | [main-image.md](main-image.md) | The primary artifact: build args, runtime environment, entrypoint, probes, volumes/ports/signals, non-root contract, image names, tags and digests. |
 | [adr/0001-no-video-explainer-image-variant.md](adr/0001-no-video-explainer-image-variant.md) | Why the image stays the only published artifact: the measured cost of baking the video-explainer toolchain, what the prototype proved, and when to revisit. |
 | [examples.md](examples.md) | The example contract: required layout, manifest rules, exposure variants, components and image naming, scripts, docs, and how to add a new example. |
-| [gitflow.md](gitflow.md) | Branches, protected `main`, squash merges, Conventional PR titles, required CI checks, release branches, hotfixes and the one-time GitHub settings checklist. |
-| [versioning.md](versioning.md) | Release identity (`DSH ref` + optional `-rN`), the current identity `dsh-v0.3.0-rc.1-r2`, why identities are immutable, channels, how a release re-tags the image the `main` channel already built instead of rebuilding it, compatibility matrix, bumping pins, the release checklist, rollback, git-cliff and digest pinning. |
+| [gitflow.md](gitflow.md) | Trunk-based branches, protected `main`, squash merges, Conventional PR titles, required CI checks, release preparation and tags, fixes, rollback and the one-time GitHub settings checklist. |
+| [versioning.md](versioning.md) | Independent SemVer releases (`vX.Y.Z`) and upstream DSH pins, immutable tags, channels and commit images, promotion without rebuilding, bumping pins, the release checklist, rollback, git-cliff and digest pinning. |
 | [workflow-security.md](workflow-security.md) | GitHub Actions security posture: least-privilege tokens, pinned actions, untrusted-input handling, download integrity checks, artifact hygiene, the latest audit record and residual repository-setting recommendations. |
 
 ## Project skills

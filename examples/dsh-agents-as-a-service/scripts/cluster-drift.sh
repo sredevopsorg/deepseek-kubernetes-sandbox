@@ -30,7 +30,7 @@ set -a
 set +a
 
 NS="${NAMESPACE:-dsh-demo}"
-EXPECTED_TAG="${DSH_VERSION}${RELEASE_REVISION:+-$RELEASE_REVISION}"
+EXPECTED_TAG="v$RELEASE_VERSION"
 TEMPLATE=dsh-web
 
 KUBECTL=(kubectl)
@@ -90,7 +90,7 @@ check_gateway_scheme() {
   published=$("${KUBECTL[@]}" -n "$NS" get deployment dsh-gateway \
     -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
   if ! image_matches "$published" "$GATEWAY_IMAGE:$EXPECTED_TAG"; then
-    drift "gateway image '$published' is not the release identity; browser_proto() cannot be verified statically"
+    drift "gateway image '$published' is not the release tag; browser_proto() cannot be verified statically"
     return
   fi
   if ! grep -q 'def browser_proto' "$EXAMPLE_DIR/gateway/gateway.py" 2>/dev/null; then
@@ -182,7 +182,7 @@ if printf '%s\n' "$TEMPLATE_LIST" | grep -qxF "$TEMPLATE"; then
 
   TEMPLATE_IMAGE=$(tpl '{.spec.podTemplate.spec.containers[0].image}')
   if image_matches "$TEMPLATE_IMAGE" "$GHCR_IMAGE:$EXPECTED_TAG"; then
-    pass "$TEMPLATE image is the release identity ($EXPECTED_TAG)"
+    pass "$TEMPLATE image is the release tag ($EXPECTED_TAG)"
   else
     drift "$TEMPLATE image is '$TEMPLATE_IMAGE', expected '$GHCR_IMAGE:$EXPECTED_TAG'"
   fi
@@ -307,7 +307,7 @@ if "${KUBECTL[@]}" -n "$NS" get deployment dsh-gateway >/dev/null 2>&1; then
   LIVE_GATEWAY_IMAGE=$(gw '{.spec.template.spec.containers[0].image}')
   EXPECTED_GATEWAY_IMAGE="$GATEWAY_IMAGE:$EXPECTED_TAG"
   if image_matches "$LIVE_GATEWAY_IMAGE" "$EXPECTED_GATEWAY_IMAGE"; then
-    pass "gateway image is the release identity ($EXPECTED_TAG)"
+    pass "gateway image is the release tag ($EXPECTED_TAG)"
   else
     drift "gateway image is '$LIVE_GATEWAY_IMAGE', expected '$EXPECTED_GATEWAY_IMAGE'"
   fi

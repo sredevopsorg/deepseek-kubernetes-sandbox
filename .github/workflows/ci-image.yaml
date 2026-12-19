@@ -1,7 +1,7 @@
 # Build-only check for the main DSH Web image: linux/amd64, no registry login,
 # no push. It proves the Dockerfile still builds from the pinned versions.env and
 # that the resulting image can actually run DSH Web. The published multi-arch
-# build stays in build-main.yaml (merge to main) and release.yaml (tags).
+# build stays in build-main.yaml (merge to main); releases promote it.
 #
 # Like ci-python.yaml and ci-manifests.yaml this is path-filtered, so it is an
 # on-demand check rather than a required status check.
@@ -13,6 +13,7 @@ on:
       - Dockerfile
       - .dockerignore
       - versions.env
+      - scripts/build-args.sh
   workflow_dispatch:
 
 permissions:
@@ -23,8 +24,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Decide whether the image changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check image inputs
+        id: scope
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: echo "build=$(./scripts/image-inputs-changed.sh main "$BASE" "$HEAD")" >> "$GITHUB_OUTPUT"
+
   build-amd64:
     name: build-amd64
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -38,6 +61,28 @@ jobs:
         shell: bash
         run: ./scripts/read-versions.sh --github-output >> "$GITHUB_OUTPUT"
 
+      - name: Assemble build arguments
+        id: args
+        shell: bash
+        env:
+          VCS_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo 'build_args<<EOF'
+            ./scripts/build-args.sh main
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Prepare cache scope
+        env:
+          IMAGE: ${{ steps.meta.outputs.ghcr_image }}
+        run: |
+          set -euo pipefail
+          # Same scope as _build-image.yaml: this job reads the trusted main
+          # cache, and never writes a cache of its own.
+          echo "CACHE_SCOPE=$(printf '%s' "$IMAGE" | tr '/' '-')-linux-amd64" >> "$GITHUB_ENV"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -50,18 +95,12 @@ jobs:
           push: false
           load: true
           tags: dsh-web:ci
-          build-args: |
-            DSH_VERSION=${{ steps.meta.outputs.dsh_version }}
-            DSH_COMMIT=${{ steps.meta.outputs.dsh_commit }}
-            RELEASE_REVISION=${{ steps.meta.outputs.release_revision }}
-            PNPM_VERSION=${{ steps.meta.outputs.pnpm_version }}
-            VCS_REF=${{ github.sha }}
+          build-args: ${{ steps.args.outputs.build_args }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.meta.outputs.identity }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=ci-image-linux-amd64
-          cache-to: type=gha,mode=max,scope=ci-image-linux-amd64
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
 
       - name: Smoke test the image
         env:

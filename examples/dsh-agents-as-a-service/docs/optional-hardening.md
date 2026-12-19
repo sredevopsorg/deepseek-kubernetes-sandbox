@@ -839,7 +839,7 @@ Manual checks, on a cluster with the relevant CNI/runtime:
   gateway; probes stay healthy. `scripts/preflight-sso.sh` exits `0`.
 - Drift: `scripts/cluster-drift.sh` exits `0` against the deployed cluster. It
   is read-only and flags untracked templates, a warm pool bound to the wrong
-  template, images that are not the release identity, a readiness probe that is
+  template, images that are not the release tag, a readiness probe that is
   still `/healthz`, and a gateway egress policy that misses the API endpoint.
 - Cookie/TLS guard: with `COOKIE_SECURE=false` and no
   `ALLOW_INSECURE_COOKIES` the gateway refuses to start; with TLS it starts and

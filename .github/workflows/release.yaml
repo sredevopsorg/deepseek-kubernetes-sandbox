@@ -1,189 +1,56 @@
-# Release pipeline. Pushing a tag that matches the identity in versions.env
-# publishes both images under their release identity by promoting the digest
-# the main channel already built for that commit, creates the GitHub Release from
-# git-cliff, and pushes a branch that refreshes CHANGELOG.md on main.
-#
-# The tag must be dsh-vX.Y.Z or dsh-vX.Y.Z-rN and must match versions.env;
-# tags are immutable, so a broken release is fixed with a new -rN revision.
+# Release pipeline. A vX.Y.Z tag publishes the images already built for that
+# commit on the main channel. It never compiles, tests or edits the repository:
+# the release-prep commit has its version and changelog, and its images carry
+# the matching labels. A missing image fails the run; rerun after the main build
+# succeeds.
 name: Release
 
 on:
   push:
     tags:
-      - "dsh-v*"
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to release (must match versions.env)
+        description: Existing release tag to publish (must match versions.env)
         required: true
         type: string
 
-# Read-only by default; the build and publish jobs add the write scopes they
-# need as job-level grants.
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  meta:
-    name: Validate release identity
+  release:
+    name: Publish release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      identity: ${{ steps.meta.outputs.identity }}
-      dsh_version: ${{ steps.meta.outputs.dsh_version }}
-      dsh_commit: ${{ steps.meta.outputs.dsh_commit }}
-      pnpm_version: ${{ steps.meta.outputs.pnpm_version }}
-      release_revision: ${{ steps.meta.outputs.release_revision }}
-      ghcr_image: ${{ steps.meta.outputs.ghcr_image }}
-      gateway_image: ${{ steps.meta.outputs.gateway_image }}
-      tag: ${{ steps.meta.outputs.tag }}
-      run_tests: ${{ steps.meta.outputs.run_tests }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - name: Checkout
+      - name: Checkout the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Validate tag against versions.env
-        id: meta
         shell: bash
-        env:
-          # Passed through the environment, never interpolated into the script:
-          # a tag name or dispatch input can contain shell metacharacters.
-          REQUESTED_TAG: ${{ inputs.tag || github.ref_name }}
+        run: ./scripts/validate-release-tag.sh "$TAG"
+
+      - name: Extract the reviewed changelog section
+        shell: bash
         run: |
           set -euo pipefail
-          set -a
-          # shellcheck disable=SC1091
-          source versions.env
-          set +a
-          tag="$REQUESTED_TAG"
-          identity="$DSH_VERSION"
-          [ -z "$RELEASE_REVISION" ] || identity="$DSH_VERSION-$RELEASE_REVISION"
-          if [ "$tag" != "$identity" ]; then
-            echo "tag '$tag' does not match versions.env identity '$identity'" >&2
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            git fetch origin main '+refs/heads/release/*:refs/remotes/origin/release/*'
-            commit=$(git rev-list -n1 "refs/tags/$tag")
-            allowed=0
-            for ref in origin/main origin/release/*; do
-              if git rev-parse -q --verify "$ref" >/dev/null && git merge-base --is-ancestor "$commit" "$ref"; then
-                allowed=1
-                break
-              fi
-            done
-            if [ "$allowed" -ne 1 ]; then
-              echo "tag commit $commit is not on main or a release branch" >&2
-              exit 1
-            fi
-            # Tests already ran in PR CI when the tag is on main; only re-run
-            # them for release-branch tags (where ci.yaml does not trigger).
-            run_tests=true
-            if git rev-parse -q --verify origin/main >/dev/null && git merge-base --is-ancestor "$commit" origin/main; then
-              run_tests=false
-            fi
-          else
-            echo "tag '$tag' does not exist in this repository" >&2
-            exit 1
-          fi
-          if ! upstream="$(git ls-remote --tags --exit-code "$DSH_REPO" \
-                "refs/tags/$DSH_VERSION^{}" "refs/tags/$DSH_VERSION")"; then
-            echo "upstream ref '$DSH_VERSION' not found in $DSH_REPO" >&2
-            exit 1
-          fi
-          # Never release a ref that no longer resolves to the pinned commit: an
-          # annotated tag has a peeled ^{} line, a lightweight tag only the ref.
-          resolved="$(printf '%s\n' "$upstream" \
-            | awk -v t="refs/tags/$DSH_VERSION^{}" '$2 == t {print $1}' | head -n1)"
-          if [ -z "$resolved" ]; then
-            resolved="$(printf '%s\n' "$upstream" \
-              | awk -v t="refs/tags/$DSH_VERSION" '$2 == t {print $1}' | head -n1)"
-          fi
-          if [ "$resolved" != "$DSH_COMMIT" ]; then
-            echo "upstream $DSH_REPO@$DSH_VERSION resolved to '$resolved'," \
-              "versions.env pins DSH_COMMIT=$DSH_COMMIT" >&2
-            exit 1
-          fi
-          ./scripts/read-versions.sh --github-output >> "$GITHUB_OUTPUT"
-          {
-            echo "tag=$tag"
-            echo "run_tests=$run_tests"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Verify repository pins
-        run: ./scripts/check-versions.sh
-
-  tests:
-    name: Unit tests and lint
-    needs: meta
-    # The test steps are guarded individually rather than the whole job so a
-    # main-branch tag (run_tests=false) still leaves this job "successful" and
-    # does not cascade-skip build-main/build-gateway.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: examples/dsh-agents-as-a-service/gateway
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        if: needs.meta.outputs.run_tests == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            examples/dsh-agents-as-a-service/gateway/requirements.txt
-            examples/dsh-agents-as-a-service/gateway/requirements-dev.txt
-      - name: Install dependencies
-        if: needs.meta.outputs.run_tests == 'true'
-        run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip
-          pip install --require-hashes -r requirements.txt -r requirements-dev.txt
-      - name: Lint
-        if: needs.meta.outputs.run_tests == 'true'
-        run: |
-          set -euo pipefail
-          python -m ruff check .
-          python -m ruff format --check .
-      - name: Unit tests
-        if: needs.meta.outputs.run_tests == 'true'
-        run: python -m pytest -q
-
-  # Publishing a release must not compile the same tree a second time: the main
-  # channel already built this commit in its own run on the merge. When that
-  # image carries the release commit and identity, the release simply adds its
-  # tags to it; anything unexpected (no channel run, failed build, mismatched
-  # labels) leaves the build jobs below to do the normal multi-arch build.
-  promote:
-    name: Promote the main-channel images
-    needs: meta
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
-      actions: read
-    outputs:
-      main_build: ${{ steps.promote.outputs.main_build }}
-      gateway_build: ${{ steps.promote.outputs.gateway_build }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+          ./scripts/changelog-section.sh "$TAG" > /tmp/release-notes.md
+          head -n 40 /tmp/release-notes.md
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -195,265 +62,24 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Promote or request a build
-        id: promote
-        # The shortcut must never be able to sink a release: any failure here
-        # leaves the build jobs to publish the images the normal way.
-        continue-on-error: true
+      - name: Promote the already-built images
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.meta.outputs.tag }}
-          IDENTITY: ${{ needs.meta.outputs.identity }}
-          MAIN_IMAGE: ${{ needs.meta.outputs.ghcr_image }}
-          GATEWAY_IMAGE: ${{ needs.meta.outputs.gateway_image }}
-          WAIT_MINUTES: "30"
-        run: |
-          set -euo pipefail
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/promote-release.sh "$TAG"
 
-          # Default to a full build. Every successful shortcut overwrites its own
-          # key afterwards, and a later failure leaves the remaining key at
-          # "true" (the last write to a key wins), so the release always ends up
-          # with images.
-          printf 'main_build=true\ngateway_build=true\n' >> "$GITHUB_OUTPUT"
-
-          commit="$(git rev-list -n1 "refs/tags/$TAG")"
-          echo "release commit: $commit"
-
-          # Both channels publish :main from the merge commit; wait for that run
-          # rather than compiling the same tree again here. A run that never
-          # appears or ends badly only means the build jobs below do the work.
-          wait_for_channel() {
-            local workflow="$1"
-            local deadline=$((SECONDS + WAIT_MINUTES * 60))
-            local misses=0 state
-            while [ "$SECONDS" -lt "$deadline" ]; do
-              state="$(gh run list --workflow "$workflow" --commit "$commit" --limit 1 \
-                --json status,conclusion \
-                --jq '.[0] | "\(.status)/\(.conclusion // "-")"' 2>/dev/null || true)"
-              case "$state" in
-                completed/success) return 0 ;;
-                '') misses=$((misses + 1))
-                    if [ "$misses" -ge 3 ]; then
-                      echo "::warning::no $workflow run for $commit; building instead"
-                      return 1
-                    fi ;;
-                completed/-) ;; # finished, conclusion not reported yet
-                completed/*)
-                    echo "::warning::$workflow for $commit ended as ${state#completed/}; building instead"
-                    return 1 ;;
-                *) : ;; # queued/in_progress: keep waiting
-              esac
-              sleep 20
-            done
-            echo "::warning::$workflow for $commit did not finish within ${WAIT_MINUTES}m; building instead"
-            return 1
-          }
-
-          # Re-tag the published :main manifest when its labels prove it was
-          # built from this commit and identity. Returns non-zero to ask for a
-          # build.
-          promote_image() {
-            local image="$1" revision version digest platform
-            revision="$(./scripts/image-labels.py "$image:main" --label org.opencontainers.image.revision)" || return 1
-            version="$(./scripts/image-labels.py "$image:main" --label org.opencontainers.image.version)" || return 1
-            if [ "$revision" != "$commit" ] || [ "$version" != "$IDENTITY" ]; then
-              echo "::warning::$image:main is $version@$revision, not $IDENTITY@$commit; building instead"
-              return 1
-            fi
-            digest="$(./scripts/image-labels.py "$image:main" --digest)" || return 1
-            docker buildx imagetools create \
-              --tag "$image:$IDENTITY" \
-              "$image@$digest"
-            # imagetools copies the whole manifest list, attestations included:
-            # the promoted index must carry exactly as many descriptors as its
-            # source, otherwise SBOM/provenance would silently go missing.
-            docker buildx imagetools inspect --raw "$image@$digest" > /tmp/source-index.json
-            docker buildx imagetools inspect --raw "$image:$IDENTITY" > /tmp/promoted-index.json
-            if [ "$(jq '.manifests | length' /tmp/source-index.json)" != \
-                 "$(jq '.manifests | length' /tmp/promoted-index.json)" ]; then
-              echo "$image:$IDENTITY lost descriptors while being promoted" >&2
-              return 1
-            fi
-            # The tags only count as published when both platforms resolve and
-            # carry the release identity.
-            for platform in linux/amd64 linux/arm64; do
-              published="$(./scripts/image-labels.py "$image:$IDENTITY" --platform "$platform" \
-                --label org.opencontainers.image.version)" || return 1
-              if [ "$published" != "$IDENTITY" ]; then
-                echo "$image:$IDENTITY resolved $platform to '$published', not $IDENTITY" >&2
-                return 1
-              fi
-            done
-            echo "$image:$IDENTITY now points at $digest"
-          }
-
-          # A release identity is immutable: if it is already published, leave it
-          # alone and skip the build, so re-running this workflow is a no-op.
-          settle_image() {
-            local image="$1" revision
-            if revision="$(./scripts/image-labels.py "$image:$IDENTITY" \
-                  --label org.opencontainers.image.revision 2>/dev/null)"; then
-              if [ "$revision" = "$commit" ]; then
-                echo "$image:$IDENTITY is already published from $commit"
-              else
-                echo "::warning::$image:$IDENTITY already exists with revision $revision; leaving it untouched"
-              fi
-              return 0
-            fi
-            promote_image "$image"
-          }
-
-          main_build=true
-          gateway_build=true
-          if wait_for_channel build-main.yaml && settle_image "$MAIN_IMAGE"; then
-            main_build=false
-            echo "main_build=false" >> "$GITHUB_OUTPUT"
-          fi
-          if wait_for_channel build-gateway.yaml && settle_image "$GATEWAY_IMAGE"; then
-            gateway_build=false
-            echo "gateway_build=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "main build: $main_build, gateway build: $gateway_build"
-
-  build-main:
-    name: Publish main image
-    needs: [meta, tests, promote]
-    # Skipped only when the promote job published these images by re-tagging the
-    # exact commit the main channel already built.
-    if: ${{ needs.promote.outputs.main_build != 'false' }}
-    uses: ./.github/workflows/_build-image.yaml
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    with:
-      image: ${{ needs.meta.outputs.ghcr_image }}
-      version: ${{ needs.meta.outputs.identity }}
-      context: .
-      dockerfile: Dockerfile
-      build-args: |
-        DSH_VERSION=${{ needs.meta.outputs.dsh_version }}
-        DSH_COMMIT=${{ needs.meta.outputs.dsh_commit }}
-        RELEASE_REVISION=${{ needs.meta.outputs.release_revision }}
-        PNPM_VERSION=${{ needs.meta.outputs.pnpm_version }}
-        VCS_REF=${{ github.sha }}
-      tags: |
-        ${{ needs.meta.outputs.ghcr_image }}:${{ needs.meta.outputs.identity }}
-
-  build-gateway:
-    name: Publish gateway image
-    needs: [meta, tests, promote]
-    # Skipped only when the promote job published these images already.
-    if: ${{ needs.promote.outputs.gateway_build != 'false' }}
-    uses: ./.github/workflows/_build-image.yaml
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    with:
-      image: ${{ needs.meta.outputs.gateway_image }}
-      version: ${{ needs.meta.outputs.identity }}
-      context: examples/dsh-agents-as-a-service/gateway
-      dockerfile: Dockerfile
-      tags: |
-        ${{ needs.meta.outputs.gateway_image }}:${{ needs.meta.outputs.identity }}
-        ${{ needs.meta.outputs.gateway_image }}:latest
-
-  publish-release:
-    name: Changelog and GitHub Release
-    needs: [meta, tests, build-main, build-gateway]
-    # A skipped build means the images were promoted instead, so it must not
-    # block the GitHub Release; a failed build or test run must.
-    if: ${{ !cancelled()
-      && needs.meta.result == 'success'
-      && needs.tests.result == 'success'
-      && (needs['build-main'].result == 'success' || needs['build-main'].result == 'skipped')
-      && (needs['build-gateway'].result == 'success' || needs['build-gateway'].result == 'skipped') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Install git-cliff
-        env:
-          GIT_CLIFF_VERSION: v2.14.2
-          # SHA-256 of git-cliff-2.14.2-x86_64-unknown-linux-gnu.tar.gz; upstream
-          # publishes the matching SHA-512 next to the asset. Update with the version.
-          GIT_CLIFF_SHA256: 24f397c733add5390fdceee3a2088588ab0d5f944ce00d34cb7029b888cf2db4
-        run: |
-          set -euo pipefail
-          version="${GIT_CLIFF_VERSION#v}"
-          asset="git-cliff-${version}-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSL --proto '=https' -o "/tmp/$asset" \
-            "https://github.com/orhun/git-cliff/releases/download/$GIT_CLIFF_VERSION/$asset"
-          printf '%s  %s\n' "$GIT_CLIFF_SHA256" "/tmp/$asset" | sha256sum -c -
-          tar -xzf "/tmp/$asset" -C /tmp
-          install -m 0755 "/tmp/git-cliff-$version/git-cliff" /usr/local/bin/git-cliff
-          git-cliff --version
-
-      - name: Generate CHANGELOG and release notes
-        env:
-          IDENTITY: ${{ needs.meta.outputs.identity }}
-        run: |
-          set -euo pipefail
-          git-cliff --tag "$IDENTITY" --output CHANGELOG.md
-          git-cliff --tag "$IDENTITY" --latest --strip header --output /tmp/release-notes.md
-          echo "### Release $IDENTITY" >> "$GITHUB_STEP_SUMMARY"
-          head -n 40 /tmp/release-notes.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Create GitHub Release
+      - name: Create the GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IDENTITY: ${{ needs.meta.outputs.identity }}
         run: |
           set -euo pipefail
-          if gh release view "$IDENTITY" >/dev/null 2>&1; then
-            echo "release $IDENTITY already exists; skipping" >&2
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists; leaving it unchanged"
           else
-            gh release create "$IDENTITY"               --title "$IDENTITY"               --notes-file /tmp/release-notes.md               --verify-tag
-          fi
-
-      - name: Open CHANGELOG pull request
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IDENTITY: ${{ needs.meta.outputs.identity }}
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- CHANGELOG.md; then
-            echo "CHANGELOG.md already up to date"
-            exit 0
-          fi
-          branch="chore/changelog-$IDENTITY"
-          git switch -c "$branch"
-          git add CHANGELOG.md
-          git commit -m "chore(changelog): refresh for $IDENTITY"
-          git push origin "$branch"
-          # Opening the PR needs the repository setting that lets Actions create
-          # pull requests. It is off here, and this step is allowed to fail so a
-          # repository setting cannot turn a published release red — but a
-          # rejected call has to be visible instead of silently skipped.
-          if ! gh pr create \
-            --base main \
-            --head "$branch" \
-            --title "chore(changelog): refresh for $IDENTITY" \
-            --body "Generated by git-cliff for $IDENTITY. Do not edit CHANGELOG.md by hand."; then
-            echo "::warning title=CHANGELOG PR not opened::$IDENTITY updated CHANGELOG.md and pushed $branch, but the pull request was refused. Open $branch -> main by hand."
-            {
-              echo "### CHANGELOG PR needs one manual step"
-              echo
-              echo "git-cliff updated \`CHANGELOG.md\` for \`$IDENTITY\` and pushed \`$branch\`,"
-              echo "but GitHub refused to open the pull request (\`gh pr create\` failed)."
-              echo "Open \`$branch\` -> \`main\` by hand."
-            } >> "$GITHUB_STEP_SUMMARY"
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --notes-file /tmp/release-notes.md \
+              --verify-tag
           fi

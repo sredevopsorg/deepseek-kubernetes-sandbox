@@ -2,23 +2,18 @@
 # touches the image definition publishes ghcr.io/<owner>/<repo>:main.
 # Releases are published by release.yaml with immutable version tags.
 #
-# The optional workflow_dispatch input `version` is used only as an additional
-# image tag for a manual run; it is never interpolated into a run script.
+# Every image is built once from a trusted push to main and tagged both
+# :main and :sha-<commit>. Releases promote the commit tag; they never build.
 name: Build main image
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: The version of the main image to build
-        required: false
-        default: main
-        type: string
   push:
     branches: [main]
     paths:
       - Dockerfile
+      - .dockerignore
       - versions.env
+      - scripts/build-args.sh
       - .github/workflows/build-main.yaml
       - .github/workflows/_build-image.yaml
 
@@ -37,16 +32,17 @@ jobs:
     timeout-minutes: 5
     outputs:
       identity: ${{ steps.meta.outputs.identity }}
-      dsh_version: ${{ steps.meta.outputs.dsh_version }}
-      dsh_commit: ${{ steps.meta.outputs.dsh_commit }}
-      pnpm_version: ${{ steps.meta.outputs.pnpm_version }}
-      release_revision: ${{ steps.meta.outputs.release_revision }}
       ghcr_image: ${{ steps.meta.outputs.ghcr_image }}
-      gateway_image: ${{ steps.meta.outputs.gateway_image }}
+      build: ${{ steps.decision.outputs.build }}
+      build_args: ${{ steps.args.outputs.build_args }}
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Read versions.env
@@ -54,9 +50,65 @@ jobs:
         shell: bash
         run: ./scripts/read-versions.sh --github-output >> "$GITHUB_OUTPUT"
 
+      - name: Decide whether the image changed
+        id: scope
+        shell: bash
+        env:
+          BASE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: echo "build=$(./scripts/image-inputs-changed.sh main "$BASE" "$HEAD")" >> "$GITHUB_OUTPUT"
+
+      - name: Check for an already-published commit image
+        id: published
+        if: steps.scope.outputs.build == 'true'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.meta.outputs.ghcr_image }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! digest="$(./scripts/image-labels.py "$IMAGE:sha-$COMMIT" --digest --missing-ok)"; then
+            echo "::error::could not check for $IMAGE:sha-$COMMIT; refusing to risk replacing it" >&2
+            exit 1
+          fi
+          if [ -n "$digest" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "already published: $IMAGE:sha-$COMMIT -> $digest"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decide whether to build
+        id: decision
+        shell: bash
+        env:
+          CHANGED: ${{ steps.scope.outputs.build }}
+          EXISTS: ${{ steps.published.outputs.exists }}
+        run: |
+          build=false
+          if [ "$CHANGED" = true ] && [ "$EXISTS" != true ]; then
+            build=true
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble build arguments
+        id: args
+        shell: bash
+        env:
+          VCS_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo 'build_args<<EOF'
+            ./scripts/build-args.sh main
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and push main image
     needs: meta
+    if: needs.meta.outputs.build == 'true'
     uses: ./.github/workflows/_build-image.yaml
     permissions:
       contents: read
@@ -68,12 +120,7 @@ jobs:
       version: ${{ needs.meta.outputs.identity }}
       context: .
       dockerfile: Dockerfile
-      build-args: |
-        DSH_VERSION=${{ needs.meta.outputs.dsh_version }}
-        DSH_COMMIT=${{ needs.meta.outputs.dsh_commit }}
-        RELEASE_REVISION=${{ needs.meta.outputs.release_revision }}
-        PNPM_VERSION=${{ needs.meta.outputs.pnpm_version }}
-        VCS_REF=${{ github.sha }}
+      build-args: ${{ needs.meta.outputs.build_args }}
       tags: |
         ${{ needs.meta.outputs.ghcr_image }}:main
-        ${{ github.event_name == 'workflow_dispatch' && format('{0}:{1}', needs.meta.outputs.ghcr_image, inputs.version) || '' }}
+        ${{ needs.meta.outputs.ghcr_image }}:sha-${{ github.sha }}

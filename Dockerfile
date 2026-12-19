@@ -3,27 +3,27 @@
 # The primary artifact of this repository: DeepSeek Harness Web (dsh web),
 # packaged as a slim, non-root, multi-arch runtime image.
 #
-# Build args (all pinned in versions.env, verified by scripts/check-versions.sh):
+# Build args (all pinned in versions.env and supplied by scripts/build-args.sh):
 #   DSH_REPO              upstream git remote to package
 #   DSH_VERSION           upstream git ref to build (tag or branch)
 #   DSH_COMMIT            full commit SHA DSH_VERSION must resolve to
-#   RELEASE_REVISION      optional repository revision label (r2, r3, ...)
+#   RELEASE_VERSION       repository release version (without the leading v)
 #   PNPM_VERSION          pnpm used to build DSH
 #   VCS_REF               this repository's commit, recorded in OCI labels
 #   NODE_BUILD_IMAGE      node image used to build DSH (pinned by digest)
 #   NODE_RUNTIME_IMAGE    node image used at runtime (pinned by digest)
-ARG NODE_BUILD_IMAGE=docker.io/node:26-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4
-ARG NODE_RUNTIME_IMAGE=docker.io/node:26-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
+ARG NODE_BUILD_IMAGE
+ARG NODE_RUNTIME_IMAGE
 
 # ---------------------------------------------------------------------------
 # Build stage: clone DSH at the pinned ref, build, and package the CLI.
 # ---------------------------------------------------------------------------
 FROM $NODE_BUILD_IMAGE AS build
 
-ARG DSH_REPO=https://github.com/deepseek-ai/deepseek-harness.git
-ARG DSH_VERSION=dsh-v0.3.0-rc.1
-ARG DSH_COMMIT=bb6cdc38265d7e445b9ae6e18ff025cc918a9b87
-ARG PNPM_VERSION=11.28.5
+ARG DSH_REPO
+ARG DSH_VERSION
+ARG DSH_COMMIT
+ARG PNPM_VERSION
 
 ENV CI=true \
     NODE_OPTIONS=--max-old-space-size=4096
@@ -42,12 +42,11 @@ RUN git clone --single-branch --branch "$DSH_VERSION" --depth 1 "$DSH_REPO" . \
  && actual="$(git -C /src rev-parse HEAD)" \
  && if [ "$actual" != "$DSH_COMMIT" ]; then \
       echo "error: $DSH_REPO $DSH_VERSION resolved to $actual, expected DSH_COMMIT $DSH_COMMIT" >&2; \
-      echo "error: update DSH_VERSION/DSH_COMMIT in versions.env with scripts/set-version.sh" >&2; \
+      echo "error: update DSH_VERSION/DSH_COMMIT in versions.env with make set-dsh" >&2; \
       exit 1; \
     fi
 
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 RUN pnpm run build
 
@@ -61,8 +60,7 @@ RUN mkdir -p /opt/dsh \
  && rm /opt/dsh.tgz
 
 # ── Production install with npm ──────────────────────────────────────────
-RUN --mount=type=cache,target=/root/.npm \
-    cd /opt/dsh \
+RUN cd /opt/dsh \
     && npm install --omit=dev --no-audit --no-fund \
     && test -f lib/bin.js \
     && node lib/bin.js web --help >/dev/null
@@ -72,19 +70,19 @@ RUN --mount=type=cache,target=/root/.npm \
 # ---------------------------------------------------------------------------
 FROM $NODE_RUNTIME_IMAGE AS runtime
 
-ARG DSH_VERSION=dsh-v0.3.0-rc.1
-ARG RELEASE_REVISION=r2
-ARG PNPM_VERSION=11.28.5
-ARG VCS_REF=unknown
+ARG DSH_VERSION
+ARG DSH_COMMIT
+ARG RELEASE_VERSION
+ARG VCS_REF
 
 LABEL org.opencontainers.image.title="DeepSeek Harness Web packaged by SREDevOps.org" \
       org.opencontainers.image.description="DeepSeek Harness Web (dsh web) as a slim, non-root, Kubernetes-ready image" \
       org.opencontainers.image.source="https://github.com/sredevopsorg/deepseek-kubernetes-sandbox" \
-      org.opencontainers.image.version="$DSH_VERSION" \
+      org.opencontainers.image.version="v$RELEASE_VERSION" \
       org.opencontainers.image.revision="$VCS_REF" \
       org.opencontainers.image.licenses="MIT" \
       io.sredevopsorg.dsh.version="$DSH_VERSION" \
-      io.sredevopsorg.release.revision="$RELEASE_REVISION"
+      io.sredevopsorg.dsh.commit="$DSH_COMMIT"
 
 ENV NODE_ENV=production \
     HOME=/home/node/.dsh/workspace \
@@ -120,8 +118,11 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
 
 RUN install -d -o node -g node -m 0775 "$HOME" "$DSH_HOME"
 
-RUN npm install --global --no-audit --no-fund "pnpm@$PNPM_VERSION" && \
-    pnpm --version
+# Reuse the exact pnpm the build stage installed instead of downloading it a
+# second time from the registry.
+COPY --from=build /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
+RUN ln -s ../lib/node_modules/pnpm/bin/pnpm.mjs /usr/local/bin/pnpm \
+ && pnpm --version
 
 COPY --from=build --chown=node:node /opt/dsh /app
 
