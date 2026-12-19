@@ -107,7 +107,8 @@ manifests that must point at the new immutable tag. It does not tag, publish or
 edit `CHANGELOG.md`. A release-prep commit must change `RELEASE_VERSION` in the
 same commit as the changelog section: the new version makes the build workflows
 publish the commit image whose version label the tag will be promoted from. A
-changelog-only commit after the version bump has no image for its exact commit.
+changelog-only commit after the version bump has no image for its exact commit,
+and `scripts/validate-release-tag.sh` rejects a tag on such a commit.
 
 - New upstream DSH ref: use `make set-dsh`, then build/test it on `main` as a
   normal change; release it later under the next repository version.
@@ -125,14 +126,19 @@ not needed because every repository release is a SemVer version.
 1. `main` is green and `make check`, `make test`, `make lint` pass locally.
 2. Open the release-prep PR: run `make set-release RELEASE_VERSION=X.Y.Z` and
    regenerate the new changelog section with git-cliff (`make changelog` or
-   `git-cliff --tag vX.Y.Z --output CHANGELOG.md`). Review both in the PR.
+   `git-cliff --tag vX.Y.Z --output CHANGELOG.md`). Review both in the PR;
+   `scripts/check-release-prep.sh` (run by `make check` and CI) verifies the
+   section exists.
 3. Merge it. Wait for the `build-main.yaml` and `build-gateway.yaml` runs for
    that exact commit to succeed.
 4. Run `make release-dry-run` locally and review it.
-5. Create and push the annotated `vX.Y.Z` tag at the release-prep commit (or
-   dispatch `release.yaml` with the existing tag). The workflow validates the
-   tag and changelog, promotes both images, and creates the GitHub Release from
-   the committed changelog section.
+5. Create and push the annotated `vX.Y.Z` tag at the release-prep commit (the
+   commit that changed `RELEASE_VERSION`, not a later changelog commit), for
+   example `git tag -a vX.Y.Z -m "release vX.Y.Z" <commit>` (or dispatch
+   `release.yaml` with the existing tag). `scripts/validate-release-tag.sh`
+   rejects a tag whose commit did not introduce the version. The workflow
+   validates the tag and changelog, promotes both images, and creates the
+   GitHub Release from the committed changelog section.
 6. Verify with `docker buildx imagetools inspect` that both platforms resolve
    under the release tag and note the digest. Announce the tag and digest;
    deployments pin the digest.
